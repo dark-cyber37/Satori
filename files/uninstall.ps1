@@ -16,6 +16,17 @@ trap {
 }
 function Say($text, $color = 'Gray') { Write-Host "  $text" -ForegroundColor $color }
 
+# Move a folder's contents into another, file by file. Move-Item cannot move a folder
+# onto one that already exists (e.g. scripts\ still holding the user's own scripts).
+function Merge-Into($from, $to) {
+    New-Item -ItemType Directory -Force $to | Out-Null
+    foreach ($i in Get-ChildItem $from -Force) {
+        $t = Join-Path $to $i.Name
+        if ($i.PSIsContainer) { Merge-Into $i.FullName $t }
+        else { Move-Item $i.FullName $t -Force }
+    }
+}
+
 $cfg = Join-Path $env:APPDATA 'mpv'
 $cmd = Get-Command mpv.exe -ErrorAction SilentlyContinue
 $cands = @()
@@ -75,7 +86,7 @@ Say 'Removed Satori files' 'Green'
 $bk = Get-ChildItem (Split-Path $cfg) -Directory -Filter ((Split-Path $cfg -Leaf) + '-backup-*') -ErrorAction SilentlyContinue |
     Sort-Object Name -Descending | Select-Object -First 1
 if ($bk) {
-    Get-ChildItem $bk.FullName -Force | ForEach-Object { Move-Item $_.FullName $cfg -Force }
+    Merge-Into $bk.FullName $cfg
     Remove-Item $bk.FullName -Force -Recurse
     Say "Restored your previous config from $($bk.Name)" 'Green'
 }
