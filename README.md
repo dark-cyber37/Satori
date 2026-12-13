@@ -16,6 +16,11 @@
 > *satori* (悟り): in Zen, the moment you suddenly see clearly.
 > Satori tries to give your videos that moment.
 
+<p align="center">
+  <img src="docs/satori-controls.svg" width="100%" alt="Illustration of the Satori controls over a video: a slim top bar, a floating control pill with seek bar, thumbnail preview, volume and playback buttons">
+  <br><sub>The controls, drawn in the Amber theme. They fade away when the mouse rests.</sub>
+</p>
+
 ## Features
 
 **Picture**
