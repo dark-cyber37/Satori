@@ -94,7 +94,7 @@ config and removes the shortcuts. mpv itself stays (`winget uninstall shinchiro.
 Install.bat / Uninstall.bat   one-click install and removal
 files/install.ps1             installer (mpv via winget, backup, copy, shortcuts)
 files/uninstall.ps1           uninstaller
-files/common.ps1             finds mpv.exe (used by both)
+files/common.ps1              finds mpv.exe (used by both)
 files/config/                 everything that lands in the mpv config folder
   mpv.conf, input.conf
   scripts/pill-osc.lua        the interface
