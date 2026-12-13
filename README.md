@@ -1,16 +1,20 @@
-# Satori
+<p align="center">
+  <img src="docs/satori-hero.svg" width="100%" alt="Satori: a night scene sharpening from pixels into a clear moon over hills">
+</p>
 
-> *satori* (悟り) — the Zen moment of seeing clearly.
+<p align="center">
+  A calm, sharp mpv for Windows. Floating controls, neural upscaling,<br>
+  and the comforts of a streaming app, in one double-click.
+</p>
 
-A ready-made setup for the [mpv](https://mpv.io) video player on Windows 10/11:
-a calm floating control pill, neural upscaling for live action and anime, and
-the small comforts of a streaming app, without leaving mpv.
+<p align="center">
+  <a href="#install"><img src="https://img.shields.io/badge/install-one%20click-F4B860?style=flat-square&labelColor=1B1D3A" alt="Install: one click"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-AEB6E0?style=flat-square&labelColor=1B1D3A" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-AEB6E0?style=flat-square&labelColor=1B1D3A" alt="MIT license"></a>
+</p>
 
-<!-- Screenshots: add images to docs/screenshots/ and uncomment
-![Controls](docs/screenshots/controls.png)
-![Tools](docs/screenshots/tools.png)
-![Start screen](docs/screenshots/start.png)
--->
+> *satori* (悟り): in Zen, the moment you suddenly see clearly.
+> Satori tries to give your videos that moment.
 
 ## Features
 
