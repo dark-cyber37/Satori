@@ -1,0 +1,76 @@
+# Satori - uninstaller
+# Removes the files the installer added and brings back the newest backup, if any.
+# mpv itself stays installed (remove it with: winget uninstall shinchiro.mpv).
+param([switch]$Elevated)
+
+$ErrorActionPreference = 'Stop'
+function Say($text, $color = 'Gray') { Write-Host "  $text" -ForegroundColor $color }
+
+$cfg = Join-Path $env:APPDATA 'mpv'
+$cmd = Get-Command mpv.exe -ErrorAction SilentlyContinue
+$cands = @()
+if ($cmd) { $cands += $cmd.Source }
+$cands += @("$env:ProgramFiles\mpv\mpv.exe", "C:\mpv\mpv.exe")
+$wg = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+if (Test-Path $wg) {
+    Get-ChildItem $wg -Directory -Filter 'shinchiro.mpv*' -ErrorAction SilentlyContinue |
+        ForEach-Object { $cands += (Join-Path $_.FullName 'mpv.exe') }
+}
+foreach ($c in $cands) {
+    if ($c -and (Test-Path $c)) {
+        $pc = Join-Path (Split-Path $c) 'portable_config'
+        if (Test-Path (Join-Path $pc 'scripts\pill-osc.lua')) { $cfg = $pc }
+        break
+    }
+}
+
+Write-Host ''
+Say 'Satori - uninstaller' 'Cyan'
+Say "Config folder: $cfg"
+Write-Host ''
+
+$files = @(
+    'mpv.conf', 'input.conf', 'pill-osc-state.json',
+    'scripts\pill-osc.lua', 'scripts\enhance-toggles.lua', 'scripts\thumbfast.lua',
+    'script-opts\thumbfast.conf',
+    'shaders\FSRCNNX_x2_16-0-4-1.glsl', 'shaders\FSRCNNX_x2_8-0-4-1.glsl',
+    'shaders\ArtCNN_C4F32_DS.glsl', 'shaders\ArtCNN_C4F16_DS.glsl', 'shaders\KrigBilateral.glsl'
+)
+try {
+    foreach ($f in $files) {
+        $p = Join-Path $cfg $f
+        if (Test-Path $p) { Remove-Item $p -Force }
+    }
+    foreach ($d in @('scripts', 'script-opts', 'shaders')) {
+        $p = Join-Path $cfg $d
+        if ((Test-Path $p) -and -not (Get-ChildItem $p -Force)) { Remove-Item $p -Force }
+    }
+} catch {
+    if (-not $Elevated) {
+        Say 'Administrator rights needed - asking Windows for permission...' 'Yellow'
+        Start-Process powershell -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', "`"$PSCommandPath`"", '-Elevated')
+        exit 0
+    }
+    throw
+}
+Say 'Removed Satori files' 'Green'
+
+$bk = Get-ChildItem (Split-Path $cfg) -Directory -Filter ((Split-Path $cfg -Leaf) + '-backup-*') -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | Select-Object -First 1
+if ($bk) {
+    Get-ChildItem $bk.FullName -Force | ForEach-Object { Move-Item $_.FullName $cfg -Force }
+    Remove-Item $bk.FullName -Force -Recurse
+    Say "Restored your previous config from $($bk.Name)" 'Green'
+}
+
+foreach ($lnk in @(
+        (Join-Path ([Environment]::GetFolderPath('Desktop')) 'mpv.lnk'),
+        (Join-Path ([Environment]::GetFolderPath('Programs')) 'mpv.lnk'))) {
+    if (Test-Path $lnk) { Remove-Item $lnk -Force }
+}
+Say 'Removed the mpv shortcuts' 'Green'
+Write-Host ''
+Say 'Done. mpv itself is still installed (winget uninstall shinchiro.mpv to remove it).' 'Cyan'
+Write-Host ''
+if ($Elevated) { Read-Host '  Press Enter to close' | Out-Null }
