@@ -3,6 +3,17 @@
 param([switch]$Elevated)
 
 $ErrorActionPreference = 'Stop'
+
+# Any error: show it plainly and keep the window open (the admin window has no pause after it)
+trap {
+    Write-Host ''
+    Write-Host "  Something went wrong: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "  At line $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())" -ForegroundColor DarkGray
+    Write-Host '  Nothing else was changed after this point. Please report it at github.com/dark-cyber37/Satori/issues' -ForegroundColor Gray
+    if ($Elevated) { Write-Host ''; Read-Host '  Press Enter to close' | Out-Null }
+    exit 1
+}
+
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $src  = Join-Path $here 'config'
 
