@@ -59,6 +59,22 @@ if ($mpv) {
     else { Say 'mpv was installed but not located yet; the config is installed anyway.' 'Yellow' }
 }
 
+# Satori uses newer mpv options (vo=gpu-next and others); old builds may fail on them
+if ($mpv) {
+    try {
+        $exe = [IO.Path]::ChangeExtension($mpv, '.com')    # console twin of mpv.exe, prints reliably
+        if (-not (Test-Path $exe)) { $exe = $mpv }
+        $ver = (& $exe --version | Select-Object -First 1) -as [string]
+        if ($ver -match 'mpv v?(\d+)\.(\d+)') {
+            $vMaj = [int]$Matches[1]; $vMin = [int]$Matches[2]
+            if ($vMaj -eq 0 -and $vMin -lt 38) {
+                Say "      This mpv is version 0.$vMin, older than 0.38. Some Satori features may not work." 'Yellow'
+                Say '      Update it with:  winget upgrade shinchiro.mpv   (or from https://mpv.io/installation/)' 'Yellow'
+            }
+        }
+    } catch { }   # version unknown: install anyway
+}
+
 # ---------- 2. where the config goes ----------
 $cfg = Join-Path $env:APPDATA 'mpv'
 if ($mpv) {
