@@ -27,22 +27,14 @@ function Merge-Into($from, $to) {
     }
 }
 
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $here 'common.ps1')   # Find-Mpv
+
 $cfg = Join-Path $env:APPDATA 'mpv'
-$cmd = Get-Command mpv.exe -ErrorAction SilentlyContinue
-$cands = @()
-if ($cmd) { $cands += $cmd.Source }
-$cands += @("$env:ProgramFiles\mpv\mpv.exe", "C:\mpv\mpv.exe")
-$wg = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
-if (Test-Path $wg) {
-    Get-ChildItem $wg -Directory -Filter 'shinchiro.mpv*' -ErrorAction SilentlyContinue |
-        ForEach-Object { $cands += (Join-Path $_.FullName 'mpv.exe') }
-}
-foreach ($c in $cands) {
-    if ($c -and (Test-Path $c)) {
-        $pc = Join-Path (Split-Path $c) 'portable_config'
-        if (Test-Path (Join-Path $pc 'scripts\pill-osc.lua')) { $cfg = $pc }
-        break
-    }
+$mpv = Find-Mpv
+if ($mpv) {
+    $pc = Join-Path (Split-Path $mpv) 'portable_config'
+    if (Test-Path (Join-Path $pc 'scripts\pill-osc.lua')) { $cfg = $pc }
 }
 
 Write-Host ''
