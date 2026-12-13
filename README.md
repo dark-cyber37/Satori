@@ -21,26 +21,33 @@
   <br><sub>The controls, drawn in the Amber theme. They fade away when the mouse rests.</sub>
 </p>
 
-## Features
+## What it does
 
-**Picture**
-- Neural upscaling: FSRCNNX for live action, ArtCNN for anime (picked automatically
-  for folders named *Anime*, *Animation* or *Cartoon*), KrigBilateral for chroma
-- Quality switch: *Max* or *Balanced* (lighter shaders for laptops and weaker GPUs)
-- Deband, light denoise, HDR tone mapping, before/after compare (hold `Tab`)
+Satori follows an evening of watching, from opening the player to the last episode.
 
-**Controls**
-- Floating pill with seek bar, thumbnails (thumbfast), chapters, bookmarks and A-B loop markers
-- Slim top bar: title, always on top, minimize, maximize, fullscreen, close
-- Right-click menu, start screen with *Continue watching*, resume prompt
-- Tools panel in sections, with breadcrumbs, back navigation and smooth transitions
-- Rebindable shortcuts (keyboard and extra mouse buttons) with conflict swap
-- Themes: Neutral, Amber, Anime, Blue
+### <img src="docs/moon-1.svg" width="22" alt=""> Before you press play
 
-**Watching series**
-- Up next card with countdown, auto-next, *Skip Opening* (chapter based)
-- Sleep timer, per-series audio/subtitle memory, second subtitle on top
-- Subtitle style, sync delays, night mode audio, picture adjustments
+- mpv opens to a start screen with what you watched last and where you stopped.
+- Videos in a folder named *Anime*, *Animation* or *Cartoon* get the anime upscaler.
+  Everything else gets the live-action one. `F5` and `F6` switch by hand.
+- Choose *Max* quality for a strong GPU, or *Balanced* for laptops.
+
+### <img src="docs/moon-2.svg" width="22" alt=""> While you watch
+
+- Neural shaders sharpen low-resolution video: FSRCNNX for live action,
+  ArtCNN for anime, KrigBilateral for colour detail.
+- Hold `Tab` to see the original picture, and let go to compare.
+- Hover the seek bar for a thumbnail, the chapter name and the time.
+- Style subtitles, fix their timing, or show a second language at the top.
+- Night mode evens out loud scenes and quiet dialogue.
+- Change any shortcut in Tools, including your mouse's side buttons.
+
+### <img src="docs/moon-3.svg" width="22" alt=""> When the episode ends
+
+- *Skip Opening* jumps past the opening on episodes that mark it as a chapter.
+- An *Up next* card counts down and plays the next file in the folder.
+- The sleep timer pauses after this episode, or after 15 to 90 minutes.
+- Your audio and subtitle choice is remembered for the whole series.
 
 ## Install
 
