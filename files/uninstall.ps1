@@ -29,6 +29,12 @@ Say 'Satori - uninstaller' 'Cyan'
 Say "Config folder: $cfg"
 Write-Host ''
 
+# ---------- mpv must be closed ----------
+while (Get-Process mpv -ErrorAction SilentlyContinue) {
+    Say 'mpv is open. Close every mpv window, then press Enter (or type S and Enter to continue anyway).' 'Yellow'
+    if ((Read-Host '  ') -match '^[sS]') { break }
+}
+
 $files = @(
     'mpv.conf', 'input.conf', 'pill-osc-state.json',
     'scripts\pill-osc.lua', 'scripts\enhance-toggles.lua', 'scripts\thumbfast.lua',

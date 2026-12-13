@@ -41,6 +41,12 @@ Write-Host ''
 Say 'Satori - installer' 'Cyan'
 Write-Host ''
 
+# ---------- mpv must be closed ----------
+while (Get-Process mpv -ErrorAction SilentlyContinue) {
+    Say 'mpv is open. Close every mpv window, then press Enter (or type S and Enter to continue anyway).' 'Yellow'
+    if ((Read-Host '  ') -match '^[sS]') { break }
+}
+
 # ---------- 1. mpv ----------
 $mpv = Find-Mpv
 if ($mpv) {
