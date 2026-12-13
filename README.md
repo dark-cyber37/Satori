@@ -78,6 +78,11 @@ Windows SmartScreen may warn about the `.bat` file: choose *More info > Run anyw
 | Change a shortcut | Tools > Shortcuts, click an action, press a key |
 | Compare with original | Hold `Tab` (double-tap to stay) |
 
+## Something not working?
+
+Open an [issue](../../issues/new/choose) and include the red lines from mpv's console
+(press `` ` `` in mpv). Changes between versions are listed in the [CHANGELOG](CHANGELOG.md).
+
 ## Uninstall
 
 Double-click **`Uninstall.bat`**. It removes Satori's files, restores your previous

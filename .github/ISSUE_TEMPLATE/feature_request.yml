@@ -1,0 +1,16 @@
+name: Feature idea
+description: Suggest something Satori could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: Describe the moment while watching where you missed this.
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How could it work?
+      description: Optional. A key, a button, a Tools tile, anything.

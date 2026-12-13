@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in Satori doesn't work as described
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a 720p video
+        2. Open Tools > Shortcuts
+        3. ...
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors
+      description: In mpv, press ` (backtick) and copy any red lines here.
+      render: text
+  - type: input
+    id: mpv
+    attributes:
+      label: mpv version
+      description: Shown on the first line of the console, e.g. mpv v0.42.0
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and Windows version
+      placeholder: e.g. RTX 4060 Laptop, Windows 11 24H2
+  - type: dropdown
+    id: quality
+    attributes:
+      label: Quality setting (Tools > Quality)
+      options: [Max, Balanced, Not sure]
