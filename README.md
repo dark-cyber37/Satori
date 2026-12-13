@@ -42,6 +42,13 @@ Satori follows an evening of watching, from opening the player to the last episo
 - Night mode evens out loud scenes and quiet dialogue.
 - Change any shortcut in Tools, including your mouse's side buttons.
 
+<p align="center">
+  <img src="docs/satori-compare.png" width="100%" alt="Close-up of a small dragon from the film Sintel: on the left the original picture is soft, on the right Satori shows crisp scales and a sharp eye">
+  <br><sub>Same frame, same player. Left: enhancements off (hold <code>Tab</code>). Right: Satori upscaling
+  720p to 1080p. The close-up is enlarged 2&times; without smoothing.
+  Frame from <a href="https://durian.blender.org">Sintel</a>, &copy; Blender Foundation, CC BY 3.0.</sub>
+</p>
+
 ### <img src="docs/moon-3.svg" width="22" alt=""> When the episode ends
 
 - *Skip Opening* jumps past the opening on episodes that mark it as a chapter.
@@ -100,5 +107,6 @@ files/licenses/               third-party licenses
 | FSRCNNX shaders | https://github.com/igv/FSRCNN-TensorFlow | LGPL-3.0 |
 | ArtCNN shaders | https://github.com/Artoriuz/ArtCNN | MIT |
 | KrigBilateral | by Shiandow | LGPL-3.0 |
+| Comparison frame | [Sintel](https://durian.blender.org), Blender Foundation | CC BY 3.0 |
 
 Everything else: MIT, see [LICENSE](LICENSE).
