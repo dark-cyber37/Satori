@@ -921,7 +921,7 @@ end
 ------------------------------------------------------------------
 -- Playlist drawer: videos in the current folder, on the left side
 ------------------------------------------------------------------
-function PL.refresh()
+function PL.refresh(keep)                        -- keep: leave the scroll where it is
     local P = st.pl
     if not P then return end
     P.items, P.cur, P.dir = {}, nil, nil
@@ -949,7 +949,7 @@ function PL.refresh()
             if f == file then P.cur = i end
         end
     end
-    P.want_center = true                          -- scroll the playing file into view
+    if not keep then P.want_center = true end     -- scroll the playing file into view
     PL.probe_next()
 end
 
@@ -994,6 +994,93 @@ function PL.hm(t)
     if m < 1 then return "<1m" end
     if m < 60 then return m .. "m" end
     return math.floor(m / 60) .. "h " .. (m % 60) .. "m"
+end
+
+-- Queue actions. In folder mode the folder first becomes mpv's queue (same order,
+-- the playing file stays where it is), so moves and removals have something to act on.
+function PL.to_queue()
+    local P = st.pl
+    if not P then return false end
+    if P.mode == "queue" then return true end
+    if not P.cur or #P.items < 2 then return false end
+    for i, it in ipairs(P.items) do
+        if i ~= P.cur then mp.commandv("loadfile", it.path, "append") end
+    end
+    if P.cur > 1 then mp.commandv("playlist-move", "0", tostring(P.cur)) end
+    PL.refresh(true)
+    return true
+end
+
+function PL.play(idx)
+    local P = st.pl
+    local it = P and P.items[idx]
+    if not it or idx == P.cur then return end
+    if it.path and P.mode == "folder" then mp.commandv("loadfile", it.path, "replace")
+    else mp.commandv("playlist-play-index", tostring(it.index or (idx - 1))) end
+end
+
+function PL.act(kind, idx)
+    if not PL.to_queue() then return end
+    local P = st.pl
+    local n, qi, cur = #P.items, idx - 1, (P.cur or 1) - 1
+    if kind == "next" then
+        if qi ~= cur and qi ~= cur + 1 then mp.commandv("playlist-move", tostring(qi), tostring(cur + 1)) end
+        toast("Plays next", 1.2)
+    elseif kind == "up" and qi > 0 then
+        mp.commandv("playlist-move", tostring(qi), tostring(qi - 1))
+    elseif kind == "down" and qi < n - 1 then
+        mp.commandv("playlist-move", tostring(qi), tostring(qi + 2))
+    elseif kind == "remove" and qi ~= cur then
+        mp.commandv("playlist-remove", tostring(qi))
+    end
+    PL.refresh(true)
+end
+
+function PL.row_menu(idx)
+    local P = st.pl
+    local it = P and P.items[idx]
+    if not it then return end
+    local cur = (idx == P.cur)
+    local items = {}
+    local function add(label, run) items[#items + 1] = { label = label, run = run } end
+    if not cur then
+        add("Play now", function() PL.play(idx) end)
+        add("Play next", function() PL.act("next", idx) end)
+    end
+    if idx > 1 then add("Move up", function() PL.act("up", idx) end) end
+    if idx < #P.items then add("Move down", function() PL.act("down", idx) end) end
+    if not cur then add("Remove from the list", function() PL.act("remove", idx) end) end
+    if #items == 0 then return end
+    set_layer({ kind = "list", sub = "plrow", items = items, title = trunc(it.name, 34), scroll = 0,
+                max_vis = 8, at = { x = st.mouse_x + 6, y = st.mouse_y } })
+end
+
+function PL.loop_state()
+    if mp.get_property("loop-file") ~= "no" then return "one" end
+    if mp.get_property("loop-playlist") ~= "no" then return "all" end
+    return "off"
+end
+
+function PL.cycle_loop()
+    local s0 = PL.loop_state()
+    if s0 == "off" then
+        PL.to_queue()
+        mp.set_property("loop-file", "no"); mp.set_property("loop-playlist", "inf")
+        toast("Loop: whole list", 1.3)
+    elseif s0 == "all" then
+        mp.set_property("loop-playlist", "no"); mp.set_property("loop-file", "inf")
+        toast("Loop: this file", 1.3)
+    else
+        mp.set_property("loop-file", "no"); mp.set_property("loop-playlist", "no")
+        toast("Loop: off", 1.3)
+    end
+end
+
+function PL.shuffle()
+    if not PL.to_queue() then return end
+    mp.commandv("playlist-shuffle")
+    PL.refresh()
+    toast("Shuffled", 1.2)
 end
 
 PL.toggle = function()
@@ -2225,7 +2312,39 @@ function PL.draw(g, now)
     local n = #P.items
     text(x + pad, y + 32 * sc, "Playlist", 19 * sc, T.text, 4, 0, true)
     if n > 0 then
-        text(x + w - 58 * sc, y + 32 * sc, (P.cur and (P.cur .. " / ") or "") .. n, 15 * sc, T.dim, 6)
+        text(x + w - 132 * sc, y + 32 * sc, (P.cur and (P.cur .. " / ") or "") .. n, 15 * sc, T.dim, 6)
+    end
+    -- shuffle and loop buttons
+    local function bar(x1, y1, x2, y2, t, c)                      -- thick line as a quad
+        local dx, dy = x2 - x1, y2 - y1
+        local l = math.sqrt(dx * dx + dy * dy)
+        local nx, ny = -dy / l * t, dx / l * t
+        shape(path_poly({ { x1 + nx, y1 + ny }, { x2 + nx, y2 + ny }, { x2 - nx, y2 - ny }, { x1 - nx, y1 - ny } }), c, 0)
+    end
+    do
+        local sb = { x = x + w - 120 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
+        local hv = st.hover == "f:pl_shuffle"
+        if hv then shape(path_rrect(sb.x, sb.y, sb.w, sb.h, 9 * sc), T.accent, 215) end
+        local c = hv and T.accent or T.dim
+        local cx, cy, s2 = sb.x + sb.w / 2, sb.y + sb.h / 2, 7 * sc
+        bar(cx - s2, cy - 4 * sc, cx + s2 - 2 * sc, cy + 4 * sc, 0.8 * sc, c)
+        bar(cx - s2, cy + 4 * sc, cx + s2 - 2 * sc, cy - 4 * sc, 0.8 * sc, c)
+        shape(path_poly({ { cx + s2 - 4 * sc, cy + 1 * sc }, { cx + s2 + 2 * sc, cy + 4.5 * sc }, { cx + s2 - 4 * sc, cy + 8 * sc } }), c, 0)
+        shape(path_poly({ { cx + s2 - 4 * sc, cy - 8 * sc }, { cx + s2 + 2 * sc, cy - 4.5 * sc }, { cx + s2 - 4 * sc, cy - 1 * sc } }), c, 0)
+        button("f:pl_shuffle", sb, PL.shuffle)
+    end
+    do
+        local lb = { x = x + w - 84 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
+        local hv = st.hover == "f:pl_loop"
+        local ls = PL.loop_state()
+        if hv then shape(path_rrect(lb.x, lb.y, lb.w, lb.h, 9 * sc), T.accent, 215) end
+        local c = (hv or ls ~= "off") and T.accent or T.dim
+        local cx, cy = lb.x + lb.w / 2, lb.y + lb.h / 2
+        shape(path_rrect(cx - 8 * sc, cy - 5 * sc, 16 * sc, 10 * sc, 5 * sc), c, 255,
+              { w = 1.6 * sc, color = c, alpha = 0 })
+        shape(path_poly({ { cx + 1 * sc, cy - 9 * sc }, { cx + 6 * sc, cy - 5 * sc }, { cx + 1 * sc, cy - 1 * sc } }), c, 0)
+        if ls == "one" then text(cx, cy + 0.5 * sc, "1", 10 * sc, c, 5, 0, true) end
+        button("f:pl_loop", lb, PL.cycle_loop)
     end
     local cb = { x = x + w - 48 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
     local chov = st.hover == "f:pl_close"
@@ -2322,9 +2441,7 @@ function PL.draw(g, now)
             end
         end
         button(id, r, function()
-            if cur then return end
-            if it.path then mp.commandv("loadfile", it.path, "replace")
-            else mp.commandv("playlist-play-index", tostring(it.index)) end
+            PL.play(idx)
         end)
     end
     -- more above / below
@@ -3791,6 +3908,9 @@ mp.add_forced_key_binding("mbtn_right", "pill-menu", function()
     activity()
     st.menu_at = { x = st.mouse_x, y = st.mouse_y }
     if st.layer then close_layer() end
+    local fh = st.mouse_in and fhit_at(st.mouse_x, st.mouse_y)
+    local row = fh and tonumber(fh.id:match("^f:pl(%d+)$"))
+    if row then PL.row_menu(row) return end                   -- right-click a playlist row
     open_list("menu")
 end)
 ------------------------------------------------------------------
@@ -4002,7 +4122,7 @@ mp.register_event("shutdown", function()
 end)
 mp.observe_property("playlist-count", "number", function()
     st.next_ep_ready = false
-    if st.pl and not st.pl.closing then PL.refresh() end      -- files added to / removed from the queue
+    if st.pl and not st.pl.closing then PL.refresh(true) end  -- files added to / removed from the queue
 end)
 mp.register_script_message("thumbfast-info", function(json)
     local t = utils.parse_json(json or "")
