@@ -113,6 +113,7 @@ files/licenses/               third-party licenses
 | FSRCNNX shaders | https://github.com/igv/FSRCNN-TensorFlow | LGPL-3.0 |
 | ArtCNN shaders | https://github.com/Artoriuz/ArtCNN | MIT |
 | KrigBilateral | by Shiandow | LGPL-3.0 |
+| Playlist icons (shuffle, repeat, close) | [Material Icons](https://github.com/google/material-design-icons), Google | Apache-2.0 |
 | Comparison frame | [Sintel](https://durian.blender.org), Blender Foundation | CC BY 3.0 |
 
 Everything else: MIT, see [LICENSE](LICENSE).

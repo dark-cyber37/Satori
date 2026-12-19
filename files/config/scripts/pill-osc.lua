@@ -518,6 +518,58 @@ local function scan_dir()
     return dir, file, list
 end
 
+-- Playlist drawer state and functions live in one table (Lua allows only 200 locals here)
+local PL = { W = 380, ANIM = 0.18, ROW = 40 }      -- width, row height (1080p), slide time
+
+-- Season folders: siblings named like "Season 1", "S02", "Part 3", "Cour 2" or just "2",
+-- next to the folder of the playing file (which must be named like that too)
+function PL.is_season(name)
+    local l = name:lower()
+    return (l:match("season%s*%d") or l:match("^s%d%d?$") or l:match("^s%d%d?[%s%._%-]")
+        or l:match("part%s*%d") or l:match("cour%s*%d") or l:match("series%s*%d") or l:match("^%d+$")) ~= nil
+end
+
+-- list of { name, dir, files } in natural order, plus the playing folder's name; nil if no seasons
+function PL.seasons(dir)
+    if not dir then return nil end
+    local parent, me = utils.split_path((dir:gsub("[/\\]+$", "")))
+    if not me or me == "" or not PL.is_season(me) then return nil end
+    local subs = utils.readdir(parent, "dirs") or {}
+    table.sort(subs, function(a, b) return natkey(a) < natkey(b) end)
+    local out = {}
+    for _, d in ipairs(subs) do
+        if PL.is_season(d) then
+            local full = utils.join_path(parent, d)
+            local files = {}
+            for _, f in ipairs(utils.readdir(full, "files") or {}) do
+                local ext = f:match("%.([^.]+)$")
+                if ext and VIDEO_EXT[ext:lower()] then files[#files + 1] = f end
+            end
+            if #files > 0 then
+                table.sort(files, function(a, b) return natkey(a) < natkey(b) end)
+                out[#out + 1] = { name = d, dir = full, files = files }
+            end
+        end
+    end
+    if #out < 2 then return nil end
+    return out, me
+end
+
+-- first file of the next season (delta 1) or last file of the previous one (delta -1)
+function PL.adjacent(dir, delta)
+    local seasons, me = PL.seasons(dir)
+    if not seasons then return nil end
+    for i, sz in ipairs(seasons) do
+        if sz.name:lower() == me:lower() then
+            local o = seasons[i + delta]
+            if not o then return nil end
+            local f = (delta > 0) and o.files[1] or o.files[#o.files]
+            return utils.join_path(o.dir, f), o.name, f
+        end
+    end
+    return nil
+end
+
 local function step_episode(delta)
     local count = mp.get_property_number("playlist-count") or 1
     if count > 1 then
@@ -529,8 +581,13 @@ local function step_episode(delta)
     for i, f in ipairs(list) do
         if f == file then
             local n = list[i + delta]
+            local adj, sname = nil, nil
+            if not n then adj, sname = PL.adjacent(dir, delta) end
             if n then
                 mp.commandv("loadfile", utils.join_path(dir, n), "replace")
+            elseif adj then
+                toast(sname, 1.6)                                  -- into the next / previous season
+                mp.commandv("loadfile", adj, "replace")
             else
                 toast(delta > 0 and "Last episode" or "First episode")
             end
@@ -561,6 +618,9 @@ local function next_episode()
         for i, f in ipairs(list) do
             if f == file and list[i + 1] then
                 st.next_ep = { path = utils.join_path(dir, list[i + 1]), name = (list[i + 1]:gsub("%.[^.]+$", "")) }
+            elseif f == file and i == #list then                      -- last one: first of the next season
+                local adj, sname, af = PL.adjacent(dir, 1)
+                if adj then st.next_ep = { path = adj, name = sname .. "  -  " .. (af:gsub("%.[^.]+$", "")) } end
             end
         end
     end
@@ -858,9 +918,6 @@ end
 
 local esc_layer = nil      -- Esc: back one panel, or close at the top
 
--- Playlist drawer state and functions live in one table (Lua allows only 200 locals here)
-local PL = { W = 380, ANIM = 0.18, ROW = 40 }      -- width, row height (1080p), slide time
-
 -- Esc stays bound while a panel or the playlist drawer is open
 function PL.sync_esc()
     if st.layer or (st.pl and not st.pl.closing) then
@@ -924,7 +981,7 @@ end
 function PL.refresh(keep)                        -- keep: leave the scroll where it is
     local P = st.pl
     if not P then return end
-    P.items, P.cur, P.dir = {}, nil, nil
+    P.items, P.cur, P.dir, P.seasons = {}, nil, nil, nil
     if (mp.get_property_number("playlist-count") or 0) > 1 then
         -- several files were opened together: show mpv's own queue
         P.mode = "queue"
@@ -943,10 +1000,27 @@ function PL.refresh(keep)                        -- keep: leave the scroll where
         P.mode = "folder"
         local dir, file, list = scan_dir()
         P.dir = dir
-        for i, f in ipairs(list or {}) do
-            local fp = utils.join_path(dir, f)
-            P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = fp, file = fp, key = (fp:lower():gsub("/", "\\")) }
-            if f == file then P.cur = i end
+        local seasons, me = PL.seasons(dir)
+        P.seasons = nil
+        if seasons then                                         -- every season folder, grouped
+            P.seasons, P.open = {}, P.open or {}
+            for si, sz in ipairs(seasons) do
+                local mine = sz.name:lower() == me:lower()
+                P.seasons[si] = { name = sz.name, count = #sz.files, mine = mine }
+                for k, f in ipairs(sz.files) do
+                    local fp = utils.join_path(sz.dir, f)
+                    P.items[#P.items + 1] = { name = (f:gsub("%.[^.]+$", "")), path = fp, file = fp, season = si,
+                                              num = k, key = (fp:lower():gsub("/", "\\")) }
+                    if mine and f == file then P.cur = #P.items end
+                end
+                if P.open[sz.name] == nil then P.open[sz.name] = mine end   -- playing season starts open
+            end
+        else
+            for i, f in ipairs(list or {}) do
+                local fp = utils.join_path(dir, f)
+                P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = fp, file = fp, key = (fp:lower():gsub("/", "\\")) }
+                if f == file then P.cur = i end
+            end
         end
     end
     if not keep then P.want_center = true end     -- scroll the playing file into view
@@ -994,6 +1068,27 @@ function PL.hm(t)
     if m < 1 then return "<1m" end
     if m < 60 then return m .. "m" end
     return math.floor(m / 60) .. "h " .. (m % 60) .. "m"
+end
+
+PL.ICONS = {   -- Material Icons outlines (Apache-2.0, Google), 24-unit grid
+    shuffle = { {10.59,9.17, 5.41,4, 4,5.41, 9.17,10.58, 10.59,9.17}, {14.5,4, 16.54,6.04, 4,18.59, 5.41,20, 17.96,7.46, 20,9.5, 20,4, 14.5,4}, {14.83,13.41, 13.42,14.82, 16.55,17.95, 14.5,20, 20,20, 20,14.5, 17.96,16.54, 14.83,13.41} },
+    loop_all = { {7,7, 17,7, 17,10, 21,6, 17,2, 17,5, 5,5, 5,11, 7,11, 7,7}, {17,17, 7,17, 7,14, 3,18, 7,22, 7,19, 19,19, 19,13, 17,13, 17,17} },
+    loop_one = { {7,7, 17,7, 17,10, 21,6, 17,2, 17,5, 5,5, 5,11, 7,11, 7,7}, {17,17, 7,17, 7,14, 3,18, 7,22, 7,19, 19,19, 19,13, 17,13, 17,17}, {13,15, 13,9, 12,9, 10,10, 10,11, 11.5,11, 11.5,15, 13,15} },
+    close = { {19,6.41, 17.59,5, 12,10.59, 6.41,5, 5,6.41, 10.59,12, 5,17.59, 6.41,19, 12,13.41, 17.59,19, 19,17.59, 13.41,12} },
+}
+
+
+-- draw one of PL.ICONS centred at cx, cy, size px tall (drawn with shape(), defined further down)
+function PL.icon(shape_fn, name, cx, cy, size, color, alpha)
+    local k = size / 24
+    local parts = {}
+    for _, sub in ipairs(PL.ICONS[name]) do
+        for i = 1, #sub, 2 do
+            parts[#parts + 1] = string.format("%s %.1f %.1f", (i == 1) and "m" or "l",
+                cx + (sub[i] - 12) * k, cy + (sub[i + 1] - 12) * k)
+        end
+    end
+    shape_fn(table.concat(parts, " "), color, alpha or 0)
 end
 
 -- Queue actions. In folder mode the folder first becomes mpv's queue (same order,
@@ -2314,53 +2409,27 @@ function PL.draw(g, now)
     if n > 0 then
         text(x + w - 132 * sc, y + 32 * sc, (P.cur and (P.cur .. " / ") or "") .. n, 15 * sc, T.dim, 6)
     end
-    -- shuffle and loop buttons
-    local function bar(x1, y1, x2, y2, t, c)                      -- thick line as a quad
-        local dx, dy = x2 - x1, y2 - y1
-        local l = math.sqrt(dx * dx + dy * dy)
-        local nx, ny = -dy / l * t, dx / l * t
-        shape(path_poly({ { x1 + nx, y1 + ny }, { x2 + nx, y2 + ny }, { x2 - nx, y2 - ny }, { x1 - nx, y1 - ny } }), c, 0)
+    -- header buttons: shuffle, loop, close (Material icons, 18 px glyphs in 32 px boxes, 36 px apart)
+    local function hbtn(id, bx, icon, on, run)
+        local r = { x = bx, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
+        local hv = st.hover == id
+        if hv then shape(path_rrect(r.x, r.y, r.w, r.h, 9 * sc), T.accent, 215) end
+        local c = (hv or on) and T.accent or T.dim
+        PL.icon(shape, icon, r.x + r.w / 2, r.y + r.h / 2 - (on and 1.5 * sc or 0), 18 * sc, c, 0)
+        if on then shape(path_circle(r.x + r.w / 2, r.y + r.h - 3 * sc, 1.8 * sc), T.accent, 0) end  -- "on" dot
+        button(id, r, run)
     end
-    do
-        local sb = { x = x + w - 120 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
-        local hv = st.hover == "f:pl_shuffle"
-        if hv then shape(path_rrect(sb.x, sb.y, sb.w, sb.h, 9 * sc), T.accent, 215) end
-        local c = hv and T.accent or T.dim
-        local cx, cy, s2 = sb.x + sb.w / 2, sb.y + sb.h / 2, 7 * sc
-        bar(cx - s2, cy - 4 * sc, cx + s2 - 2 * sc, cy + 4 * sc, 0.8 * sc, c)
-        bar(cx - s2, cy + 4 * sc, cx + s2 - 2 * sc, cy - 4 * sc, 0.8 * sc, c)
-        shape(path_poly({ { cx + s2 - 4 * sc, cy + 1 * sc }, { cx + s2 + 2 * sc, cy + 4.5 * sc }, { cx + s2 - 4 * sc, cy + 8 * sc } }), c, 0)
-        shape(path_poly({ { cx + s2 - 4 * sc, cy - 8 * sc }, { cx + s2 + 2 * sc, cy - 4.5 * sc }, { cx + s2 - 4 * sc, cy - 1 * sc } }), c, 0)
-        button("f:pl_shuffle", sb, PL.shuffle)
-    end
-    do
-        local lb = { x = x + w - 84 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
-        local hv = st.hover == "f:pl_loop"
-        local ls = PL.loop_state()
-        if hv then shape(path_rrect(lb.x, lb.y, lb.w, lb.h, 9 * sc), T.accent, 215) end
-        local c = (hv or ls ~= "off") and T.accent or T.dim
-        local cx, cy = lb.x + lb.w / 2, lb.y + lb.h / 2
-        shape(path_rrect(cx - 8 * sc, cy - 5 * sc, 16 * sc, 10 * sc, 5 * sc), c, 255,
-              { w = 1.6 * sc, color = c, alpha = 0 })
-        shape(path_poly({ { cx + 1 * sc, cy - 9 * sc }, { cx + 6 * sc, cy - 5 * sc }, { cx + 1 * sc, cy - 1 * sc } }), c, 0)
-        if ls == "one" then text(cx, cy + 0.5 * sc, "1", 10 * sc, c, 5, 0, true) end
-        button("f:pl_loop", lb, PL.cycle_loop)
-    end
-    local cb = { x = x + w - 48 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
-    local chov = st.hover == "f:pl_close"
-    if chov then shape(path_rrect(cb.x, cb.y, cb.w, cb.h, 9 * sc), T.accent, 215) end
-    do
-        local cx, cy, s, t = cb.x + cb.w / 2, cb.y + cb.h / 2, 6 * sc, 1.1 * sc
-        local c = chov and T.accent or T.dim
-        shape(path_poly({ { cx - s, cy - s + t }, { cx - s + t, cy - s }, { cx + s, cy + s - t }, { cx + s - t, cy + s } }), c, 0)
-        shape(path_poly({ { cx + s - t, cy - s }, { cx + s, cy - s + t }, { cx - s + t, cy + s }, { cx - s, cy + s - t } }), c, 0)
-    end
-    button("f:pl_close", cb, PL.toggle)
+    local ls = PL.loop_state()
+    hbtn("f:pl_shuffle", x + w - 120 * sc, "shuffle", false, PL.shuffle)
+    hbtn("f:pl_loop", x + w - 84 * sc, (ls == "one") and "loop_one" or "loop_all", ls ~= "off", PL.cycle_loop)
+    hbtn("f:pl_close", x + w - 48 * sc, "close", false, PL.toggle)
     local sub
     if P.mode == "queue" then
         sub = "Your queue  (" .. n .. " files)"
     else
-        sub = P.dir and ((P.dir:gsub("[/\\]+$", "")):match("([^/\\]+)$")) or ""
+        local d0 = P.dir and (P.dir:gsub("[/\\]+$", "")) or ""
+        if P.seasons then d0 = (utils.split_path(d0) or ""):gsub("[/\\]+$", "") end   -- series folder
+        sub = d0:match("([^/\\]+)$") or ""
     end
     local left, unknown = 0, false                              -- unwatched time in the list
     for i, it in ipairs(P.items) do
@@ -2389,20 +2458,60 @@ function PL.draw(g, now)
     local ly0 = y + 84 * sc
     local rh = PL.ROW * sc
     local vis = math.max(1, math.floor((y + h - 12 * sc - ly0) / rh))
+    -- what is listed: files, or season headers with the files of open seasons
+    local rows = {}
+    if P.seasons then
+        for si, sz in ipairs(P.seasons) do
+            rows[#rows + 1] = { head = si }
+            if P.open[sz.name] then
+                for i, it in ipairs(P.items) do if it.season == si then rows[#rows + 1] = { idx = i } end end
+            end
+        end
+    else
+        for i = 1, n do rows[i] = { idx = i } end
+    end
+    local nr = #rows
     if P.want_center and P.cur then
-        P.scroll = P.cur - math.floor(vis / 2) - 1
+        for ri, rw in ipairs(rows) do
+            if rw.idx == P.cur then P.scroll = ri - math.floor(vis / 2) - 1 end
+        end
         P.want_center = false
     end
-    P.scroll = clamp(math.floor(P.scroll or 0), 0, math.max(0, n - vis))
+    P.scroll = clamp(math.floor(P.scroll or 0), 0, math.max(0, nr - vis))
     if n == 0 then
         text(x + w / 2, ly0 + 40 * sc, P.dir and "No videos in this folder" or "Not a file on this PC",
              16 * sc, T.dim, 5)
     end
     local maxch = math.max(8, math.floor((w - 2 * pad - 92 * sc) / (8.4 * sc)))
-    for i = 1, math.min(vis, n - P.scroll) do
-        local idx = P.scroll + i
-        local it = P.items[idx]
+    for i = 1, math.min(vis, nr - P.scroll) do
+        local rw = rows[P.scroll + i]
         local r = { x = x + 8 * sc, y = ly0 + (i - 1) * rh, w = w - 16 * sc, h = rh - 2 * sc }
+        if rw.head then                                              -- season header: click to open / close
+            local sz = P.seasons[rw.head]
+            local id = "f:plS" .. rw.head
+            local hv = st.hover == id
+            local open = P.open[sz.name]
+            if hv then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 215) end
+            local cy = r.y + r.h / 2
+            local ix = x + pad + 3 * sc
+            local c = (hv or sz.mine) and T.accent or T.dim
+            if open then
+                shape(path_poly({ { ix, cy - 3 * sc }, { ix + 10 * sc, cy - 3 * sc }, { ix + 5 * sc, cy + 3 * sc } }), c, 0)
+            else
+                shape(path_poly({ { ix + 2 * sc, cy - 5 * sc }, { ix + 2 * sc, cy + 5 * sc }, { ix + 8 * sc, cy } }), c, 0)
+            end
+            text(x + pad + 30 * sc, cy, trunc(sz.name, maxch), 15 * sc, (hv or sz.mine) and T.accent or T.text, 4, 0, true)
+            local dn = 0
+            for _, it in ipairs(P.items) do
+                local e = it.season == rw.head and it.key and st.seen[it.key]
+                if type(e) == "table" and e.done then dn = dn + 1 end
+            end
+            text(r.x + r.w - 16 * sc, cy, dn .. " / " .. sz.count, 13 * sc, T.dim, 6)
+            button(id, r, function() P.open[sz.name] = not P.open[sz.name] end)
+            goto continue
+        end
+        local idx = rw.idx
+        local it = P.items[idx]
         local id = "f:pl" .. idx
         local hv = st.hover == id
         local cur = (idx == P.cur)
@@ -2413,7 +2522,7 @@ function PL.draw(g, now)
             local ix = x + pad + 3 * sc
             shape(path_poly({ { ix, cy - 6 * sc }, { ix, cy + 6 * sc }, { ix + 10 * sc, cy } }), T.accent, 0)
         else
-            text(x + pad + 8 * sc, cy, tostring(idx), 13 * sc, T.dim, 5)
+            text(x + pad + 8 * sc, cy, tostring(it.num or idx), 13 * sc, T.dim, 5)
         end
         local sn = it.key and st.seen[it.key] or nil
         if type(sn) ~= "table" then sn = nil end
@@ -2443,13 +2552,14 @@ function PL.draw(g, now)
         button(id, r, function()
             PL.play(idx)
         end)
+        ::continue::
     end
     -- more above / below
     local ax = x + w - 24 * sc
     if P.scroll > 0 then
         shape(path_poly({ { ax - 5 * sc, ly0 - 1 * sc }, { ax + 5 * sc, ly0 - 1 * sc }, { ax, ly0 - 7 * sc } }), T.dim, 0)
     end
-    if P.scroll + vis < n then
+    if P.scroll + vis < nr then
         local by = y + h - 9 * sc
         shape(path_poly({ { ax - 5 * sc, by - 6 * sc }, { ax + 5 * sc, by - 6 * sc }, { ax, by } }), T.dim, 0)
     end
