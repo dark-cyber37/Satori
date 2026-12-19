@@ -902,9 +902,29 @@ end
 function PL.refresh()
     local P = st.pl
     if not P then return end
-    local dir, file, list = scan_dir()
-    P.dir, P.file, P.list, P.cur = dir, file, list or {}, nil
-    for i, f in ipairs(P.list) do if f == file then P.cur = i end end
+    P.items, P.cur, P.dir = {}, nil, nil
+    if (mp.get_property_number("playlist-count") or 0) > 1 then
+        -- several files were opened together: show mpv's own queue
+        P.mode = "queue"
+        for i, e in ipairs(mp.get_property_native("playlist") or {}) do
+            local fn = e.filename or ""
+            local name = e.title
+            if not name or name == "" then
+                name = (fn:match("([^/\\]+)$") or fn):gsub("%.[^.]+$", "")
+            end
+            P.items[i] = { name = name, index = i - 1 }
+            if e.current or e.playing then P.cur = i end
+        end
+    else
+        -- a single file: show the other videos in its folder
+        P.mode = "folder"
+        local dir, file, list = scan_dir()
+        P.dir = dir
+        for i, f in ipairs(list or {}) do
+            P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = utils.join_path(dir, f) }
+            if f == file then P.cur = i end
+        end
+    end
     P.want_center = true                          -- scroll the playing file into view
 end
 
@@ -2132,7 +2152,7 @@ function PL.draw(g, now)
 
     -- header: title, "4 / 12", close
     local pad = 20 * sc
-    local n = #P.list
+    local n = #P.items
     text(x + pad, y + 32 * sc, "Playlist", 19 * sc, T.text, 4, 0, true)
     if n > 0 then
         text(x + w - 58 * sc, y + 32 * sc, (P.cur and (P.cur .. " / ") or "") .. n, 15 * sc, T.dim, 6)
@@ -2147,8 +2167,13 @@ function PL.draw(g, now)
         shape(path_poly({ { cx + s - t, cy - s }, { cx + s, cy - s + t }, { cx - s + t, cy + s }, { cx - s, cy + s - t } }), c, 0)
     end
     button("f:pl_close", cb, PL.toggle)
-    local folder = P.dir and ((P.dir:gsub("[/\\]+$", "")):match("([^/\\]+)$")) or ""
-    text(x + pad, y + 58 * sc, trunc(folder, 40), 14 * sc, T.dim, 4)
+    local sub
+    if P.mode == "queue" then
+        sub = "Your queue  (" .. n .. " files)"
+    else
+        sub = P.dir and ((P.dir:gsub("[/\\]+$", "")):match("([^/\\]+)$")) or ""
+    end
+    text(x + pad, y + 58 * sc, trunc(sub, 40), 14 * sc, T.dim, 4)
     shape(path_rect(x + pad, y + 76 * sc, w - 2 * pad, 1 * sc), T.line, 160)
 
     -- rows
@@ -2167,7 +2192,7 @@ function PL.draw(g, now)
     local maxch = math.max(8, math.floor((w - 2 * pad - 46 * sc) / (8.4 * sc)))
     for i = 1, math.min(vis, n - P.scroll) do
         local idx = P.scroll + i
-        local f = P.list[idx]
+        local it = P.items[idx]
         local r = { x = x + 8 * sc, y = ly0 + (i - 1) * rh, w = w - 16 * sc, h = rh - 2 * sc }
         local id = "f:pl" .. idx
         local hv = st.hover == id
@@ -2181,10 +2206,12 @@ function PL.draw(g, now)
         else
             text(x + pad + 8 * sc, cy, tostring(idx), 13 * sc, T.dim, 5)
         end
-        text(x + pad + 30 * sc, cy, trunc((f:gsub("%.[^.]+$", "")), maxch), 16 * sc,
+        text(x + pad + 30 * sc, cy, trunc(it.name, maxch), 16 * sc,
              (cur or hv) and T.accent or T.text, 4, 0, cur)
         button(id, r, function()
-            if not cur then mp.commandv("loadfile", utils.join_path(P.dir, f), "replace") end
+            if cur then return end
+            if it.path then mp.commandv("loadfile", it.path, "replace")
+            else mp.commandv("playlist-play-index", tostring(it.index)) end
         end)
     end
     -- more above / below
@@ -3859,7 +3886,10 @@ mp.register_event("shutdown", function()
     record_progress()
     save_window()
 end)
-mp.observe_property("playlist-count", "number", function() st.next_ep_ready = false end)
+mp.observe_property("playlist-count", "number", function()
+    st.next_ep_ready = false
+    if st.pl and not st.pl.closing then PL.refresh() end      -- files added to / removed from the queue
+end)
 mp.register_script_message("thumbfast-info", function(json)
     local t = utils.parse_json(json or "")
     if type(t) == "table" then st.thumb_info = t end
