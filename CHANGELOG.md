@@ -2,7 +2,23 @@
 
 All notable changes to Satori. Versions follow the GitHub release tags.
 
-## v1.0 (2026-12-19)
+## v1.1 (2026-12-19)
+
+- Playlist drawer: press `l`, the new list button in the pill, Tools > Playlist or
+  the right-click menu
+  - Shows every video in the folder, or the files you dropped together
+  - Season folders (Season 1, S02, Part 3...) are grouped in sections that open and close
+  - Watched marks, percent watched, each file's length and the time left
+  - A preview frame when you hover a row
+  - Drag to reorder; right-click for play now, play next, move, remove
+  - Shuffle and loop (whole list or this file)
+  - Hides and returns together with the controls
+- Next / previous and Up next continue into the next or previous season folder
+- The mode badge moves beside the playlist instead of under it
+- Plain `l` now opens the playlist instead of mpv's built-in A-B loop; Satori's A-B
+  loop stays on `F9`
+
+## v1.0 (2026-12-13)
 
 First public release.
 
@@ -18,10 +34,6 @@ First public release.
 - Subtitle style, sync delays, second subtitle, night mode audio
 - Tools panel in sections with breadcrumbs, back navigation and transitions
 - Rebindable shortcuts, including mouse side buttons, with conflict swap
-- Playlist drawer (`l`): folder or dropped queue, season folders grouped, watched
-  marks, lengths and time left, hover previews, drag to reorder, play next,
-  remove, shuffle and loop
-- Next / previous and Up next continue into the adjacent season folder
 - Installer: updates in place on reinstall, asks to close mpv first, finds the real
   mpv.exe behind Scoop / Chocolatey / WinGet links, warns about mpv older than 0.38,
   and keeps its window open on errors
