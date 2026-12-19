@@ -70,6 +70,7 @@ local st = {
     series = {}, mem_ready = false, mem_timer = nil,
     hover_prev = nil, hover_t = 0, skip_info = nil,
     subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false },
+    seen = {},                            -- per-file progress for the playlist marks (path -> p, d, done, t)
     recent = {}, autonext = true, cur_file = nil, resume = nil, prog_n = 0,
     up_cancel = false, up_fired = false, up_a = 0, next_ep = nil, next_ep_ready = false,
     up_rect = nil, up_play_r = nil, up_cancel_r = nil,
@@ -191,6 +192,13 @@ local function load_state()
         if t.night == "off" or t.night == "light" or t.night == "strong" then st.night = t.night end
         if type(t.series) == "table" then st.series = t.series end
         if type(t.recent) == "table" then st.recent = t.recent end
+        if type(t.seen) == "table" then st.seen = t.seen end
+        for _, r in ipairs(st.recent) do                       -- first run: start from the history
+            if type(r) == "table" and r.path then
+                local k = (r.path:lower():gsub("/", "\\"))
+                if not st.seen[k] then st.seen[k] = { p = r.pos, d = r.dur, done = r.done, t = 0 } end
+            end
+        end
         if type(t.autonext) == "boolean" then st.autonext = t.autonext end
         if type(t.bm) == "table" then st.bm = t.bm end
         if type(t.keys) == "table" then st.keys = t.keys end
@@ -215,7 +223,7 @@ local function save_state()
                                    stats = st.stats_on, night = st.night, series = st.series,
                                    recent = st.recent, autonext = st.autonext, subs = st.subs,
                                    bm = st.bm, perf = st.perf, lightscrub = st.lightscrub,
-                                   ui = st.ui, win = st.win, keys = st.keys }))
+                                   ui = st.ui, win = st.win, keys = st.keys, seen = st.seen }))
         f:close()
     end
 end
@@ -591,6 +599,16 @@ local function record_progress()
     table.insert(st.recent, 1, { path = c.path, title = c.title or "?", pos = math.floor(c.pos),
                                  dur = math.floor(c.dur), done = (c.dur - c.pos) < 45 })
     while #st.recent > 20 do table.remove(st.recent) end
+    st.seen[(key:gsub("/", "\\"))] = { p = math.floor(c.pos), d = math.floor(c.dur),
+                                        done = (c.dur - c.pos) < 45, t = os.time() }
+    do                                                          -- keep at most 1500 files
+        local n, ks = 0, {}
+        for k, v in pairs(st.seen) do n = n + 1; ks[#ks + 1] = { k = k, t = (type(v) == "table" and v.t) or 0 } end
+        if n > 1500 then
+            table.sort(ks, function(a, b) return a.t < b.t end)
+            for i = 1, n - 1400 do st.seen[ks[i].k] = nil end
+        end
+    end
     save_state()
 end
 
@@ -912,7 +930,8 @@ function PL.refresh()
             if not name or name == "" then
                 name = (fn:match("([^/\\]+)$") or fn):gsub("%.[^.]+$", "")
             end
-            P.items[i] = { name = name, index = i - 1 }
+            local ap = abs_path(fn)
+            P.items[i] = { name = name, index = i - 1, key = ap and (ap:lower():gsub("/", "\\")) }
             if e.current or e.playing then P.cur = i end
         end
     else
@@ -921,7 +940,8 @@ function PL.refresh()
         local dir, file, list = scan_dir()
         P.dir = dir
         for i, f in ipairs(list or {}) do
-            P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = utils.join_path(dir, f) }
+            local fp = utils.join_path(dir, f)
+            P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = fp, key = (fp:lower():gsub("/", "\\")) }
             if f == file then P.cur = i end
         end
     end
@@ -2189,7 +2209,7 @@ function PL.draw(g, now)
         text(x + w / 2, ly0 + 40 * sc, P.dir and "No videos in this folder" or "Not a file on this PC",
              16 * sc, T.dim, 5)
     end
-    local maxch = math.max(8, math.floor((w - 2 * pad - 46 * sc) / (8.4 * sc)))
+    local maxch = math.max(8, math.floor((w - 2 * pad - 92 * sc) / (8.4 * sc)))
     for i = 1, math.min(vis, n - P.scroll) do
         local idx = P.scroll + i
         local it = P.items[idx]
@@ -2206,8 +2226,25 @@ function PL.draw(g, now)
         else
             text(x + pad + 8 * sc, cy, tostring(idx), 13 * sc, T.dim, 5)
         end
+        local sn = (not cur) and it.key and st.seen[it.key] or nil
+        local done = type(sn) == "table" and sn.done
+        local part = type(sn) == "table" and not done and (sn.p or 0) >= 30 and (sn.d or 0) > 0
         text(x + pad + 30 * sc, cy, trunc(it.name, maxch), 16 * sc,
-             (cur or hv) and T.accent or T.text, 4, 0, cur)
+             (cur or hv) and T.accent or (done and T.dim or T.text), 4, 0, cur)
+        local mx = r.x + r.w - 16 * sc                               -- right edge for the mark
+        if done then                                                 -- watched: check mark
+            local c, t = T.accent, 1.3 * sc
+            shape(path_poly({ { mx - 14 * sc, cy - 1 * sc }, { mx - 14 * sc + t, cy - 1 * sc - t },
+                              { mx - 9 * sc, cy + 3 * sc }, { mx - 9 * sc, cy + 3 * sc + 2 * t } }), c, 40)
+            shape(path_poly({ { mx - 9 * sc, cy + 3 * sc }, { mx, cy - 6 * sc }, { mx + t, cy - 6 * sc + t },
+                              { mx - 9 * sc, cy + 3 * sc + 2 * t } }), c, 40)
+        elseif part then                                             -- started: percent + thin bar
+            local f = clamp(sn.p / sn.d, 0, 1)
+            text(mx, cy, math.floor(f * 100 + 0.5) .. "%", 13 * sc, T.dim, 6)
+            local bx, bw = x + pad + 30 * sc, r.w - 30 * sc - 92 * sc
+            shape(path_rect(bx, r.y + r.h - 7 * sc, bw, 2 * sc), T.accent, 205)
+            shape(path_rect(bx, r.y + r.h - 7 * sc, math.max(1, bw * f), 2 * sc), T.accent, 60)
+        end
         button(id, r, function()
             if cur then return end
             if it.path then mp.commandv("loadfile", it.path, "replace")
