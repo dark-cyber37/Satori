@@ -1200,6 +1200,18 @@ function PL.act(kind, idx)
     PL.refresh(true)
 end
 
+-- drag to reorder: PL.drag = { from = item index, slot = files above the drop point }
+function PL.drop()
+    local d, P = PL.drag, st.pl
+    PL.drag = nil
+    if not d or not P or not d.slot then return end
+    local f, s2 = d.from, d.slot
+    if s2 == f - 1 or s2 == f then return end              -- dropped where it was
+    if not PL.to_queue() then return end
+    mp.commandv("playlist-move", tostring(f - 1), tostring(s2))
+    PL.refresh(true)
+end
+
 function PL.row_menu(idx)
     local P = st.pl
     local it = P and P.items[idx]
@@ -2548,6 +2560,23 @@ function PL.draw(g, now)
         P.want_center = false
     end
     P.scroll = clamp(math.floor(P.scroll or 0), 0, math.max(0, nr - vis))
+    local drag = live and PL.drag or nil
+    if drag then
+        local my = st.mouse_y
+        if now - (drag.as or 0) > 0.07 then                      -- scroll while held near an edge
+            if my < ly0 + rh * 0.5 and P.scroll > 0 then
+                P.scroll, drag.as = P.scroll - 1, now
+            elseif my > ly0 + vis * rh - rh * 0.5 and P.scroll + vis < nr then
+                P.scroll, drag.as = P.scroll + 1, now
+            end
+        end
+        -- drop point in rows (season headers included), then as "files above it" for playlist-move
+        drag.rslot = clamp(math.floor((my - ly0) / rh + 0.5) + P.scroll, 0, nr)
+        drag.slot = n
+        for ri = drag.rslot + 1, nr do
+            if rows[ri].idx then drag.slot = rows[ri].idx - 1 break end
+        end
+    end
     if n == 0 then
         text(x + w / 2, ly0 + 40 * sc, P.dir and "No videos in this folder" or "Not a file on this PC",
              16 * sc, T.dim, 5)
@@ -2583,11 +2612,13 @@ function PL.draw(g, now)
         local idx = rw.idx
         local it = P.items[idx]
         local id = "f:pl" .. idx
-        local hv = st.hover == id
+        local hv = st.hover == id and not drag
+        local saved_af = AF
+        if drag and drag.from == idx then AF = a * 0.3 end         -- the row being dragged stays as a ghost
         local cur = (idx == P.cur)
         if hv then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 215)
         elseif cur then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 234) end
-        if hv and not cur and live and it.key then                  -- hover thumbnail after a short wait
+        if hv and not cur and live and it.key and not drag then     -- hover thumbnail after a short wait
             if PL.hov_id ~= id then PL.hov_id, PL.hov_t = id, now end
             if now - PL.hov_t > 0.35 then PL.want = { it = it, r = r, edge = x + w, g = g } end
         end
@@ -2626,7 +2657,22 @@ function PL.draw(g, now)
         button(id, r, function()
             PL.play(idx)
         end)
+        AF = saved_af
         ::continue::
+    end
+    if drag and drag.slot then                                   -- drop line + the row under the mouse
+        local ly = ly0 + (drag.rslot - P.scroll) * rh - 1 * sc
+        if ly >= ly0 - 2 * sc and ly <= ly0 + vis * rh then
+            shape(path_rect(x + pad, ly - 1 * sc, w - 2 * pad, 2 * sc), T.accent, 0)
+            shape(path_circle(x + pad, ly, 3.5 * sc), T.accent, 0)
+        end
+        local it = P.items[drag.from]
+        if it then
+            local gy = clamp(st.mouse_y - rh / 2, ly0 - rh / 2, ly0 + vis * rh - rh / 2)
+            shape(path_rrect(x + 8 * sc, gy, w - 16 * sc, rh - 2 * sc, 10 * sc), T.bg, 0x08,
+                  { w = 1.4 * sc, color = T.accent, alpha = 40 })
+            text(x + pad + 30 * sc, gy + rh / 2 - 1 * sc, trunc(it.name, maxch), 16 * sc, T.accent, 4, 0, true)
+        end
     end
     -- more above / below
     local ax = x + w - 24 * sc
@@ -3705,6 +3751,7 @@ local function on_down()
     activity()
     local x, y = st.mouse_x, st.mouse_y
     st.pressed, st.press_hit, st.drag, st.drag_hit, st.swallow = nil, nil, nil, nil, false
+    st.press_y = y
 
     if st.edit then
         local eh = layer_hit(x, y)
@@ -3803,6 +3850,7 @@ local function on_up()
     if st.swallow then st.swallow = false return end
 
     if st.drag then
+        if st.drag == "pl" then PL.drop() end
         if st.drag == "seek" then
             seek_to_mouse(true)
             st.hold_until = mp.get_time() + 0.8
@@ -3870,6 +3918,12 @@ local function on_mouse_pos(_, pos)
             vol_to_mouse()
         elseif st.drag == "slider" and st.drag_hit then
             apply_slider(st.drag_hit)
+        elseif not st.drag and st.pressed and st.pl and not st.pl.closing then
+            local idx = tonumber(st.pressed:match("^f:pl(%d+)$"))      -- a held playlist row starts a drag
+            if idx and math.abs(pos.y - (st.press_y or pos.y)) > 6 then
+                st.drag, PL.drag = "pl", { from = idx }
+                st.pressed, st.fpress = nil, nil
+            end
         end
     end
 end
