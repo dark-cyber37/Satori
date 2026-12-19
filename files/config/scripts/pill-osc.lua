@@ -1091,6 +1091,75 @@ function PL.icon(shape_fn, name, cx, cy, size, color, alpha)
     shape_fn(table.concat(parts, " "), color, alpha or 0)
 end
 
+-- Hover thumbnails: a hidden mpv grabs one frame (20% in) of the hovered file into a
+-- raw BGRA file in mpv's cache folder; it is shown with overlay-add beside the drawer.
+PL.TH_ID = 50                                   -- thumbfast uses 42
+PL.th_ok, PL.th_fail = {}, {}
+function PL.th_path(key, w, h)
+    local hsh = 5381
+    local str = key .. "|" .. w .. "x" .. h
+    for i = 1, #str do hsh = (hsh * 33 + str:byte(i)) % 4294967296 end
+    if not PL.th_dir then
+        local d = mp.command_native({ "expand-path", "~~cache/" })
+        if type(d) ~= "string" or d == "" or d:find("~~", 1, true) then d = mp.command_native({ "expand-path", "~~/" }) end
+        PL.th_dir = d
+    end
+    return utils.join_path(PL.th_dir, string.format("satori-thumb-%08x.bgra", hsh))
+end
+
+-- called every frame after PL.draw; PL.want = { it, r (row rect), edge (drawer right), g } or nil
+function PL.thumb_sync()
+    local want = PL.want
+    if not want then
+        if PL.th_shown then mp.commandv("overlay-remove", tostring(PL.TH_ID)); PL.th_shown = nil end
+        PL.th_rect = nil
+        return
+    end
+    local g, sc = want.g, want.g.sc
+    local W = math.floor(240 * sc / 2) * 2
+    local H = math.floor(W * 9 / 16 / 2) * 2
+    local path = PL.th_path(want.it.key, W, H)
+    if not PL.th_ok[path] then
+        local f = io.open(path, "rb")
+        if f then f:close(); PL.th_ok[path] = true end
+    end
+    if PL.th_ok[path] then
+        local x = math.floor(want.edge + 12 * sc)
+        local y = math.floor(clamp(want.r.y + want.r.h / 2 - H / 2, (TOPBAR_H + 14) * sc, g.h - H - 20 * sc))
+        local sig = path .. x .. "," .. y
+        if PL.th_shown ~= sig then
+            mp.commandv("overlay-add", tostring(PL.TH_ID), tostring(x), tostring(y), path, "0", "bgra",
+                        tostring(W), tostring(H), tostring(4 * W))
+            PL.th_shown = sig
+        end
+        PL.th_rect = { x = x, y = y, w = W, h = H }
+        return
+    end
+    -- not made yet: hide the old one and make this one (one at a time)
+    if PL.th_shown then mp.commandv("overlay-remove", tostring(PL.TH_ID)); PL.th_shown = nil end
+    PL.th_rect = nil
+    if PL.th_busy or PL.th_fail[path] or not want.it.file then return end
+    local e = st.seen[want.it.key]
+    local at = (type(e) == "table" and (e.d or 0) > 0) and math.floor(e.d * 0.2) or 60
+    PL.th_busy = true
+    mp.command_native_async({
+        name = "subprocess", playback_only = false, capture_stdout = true, capture_stderr = true,
+        args = { "mpv", "--no-config", "--msg-level=all=no", "--really-quiet", "--no-terminal",
+                 "--load-scripts=no", "--osc=no", "--ytdl=no", "--load-auto-profiles=no",
+                 "--no-sub", "--no-audio", "--start=" .. at, "--hr-seek=no", "--frames=1", "--hwdec=no",
+                 "--vd-lavc-fast", "--vd-lavc-skiploopfilter=all", "--sws-scaler=fast-bilinear",
+                 string.format("--vf=scale=w=%d:h=%d:force_original_aspect_ratio=decrease,pad=w=%d:h=%d:x=-1:y=-1,format=bgra", W, H, W, H),
+                 "--ovc=rawvideo", "--of=image2", "--ofopts=update=1", "--o=" .. path,
+                 "--", want.it.file },
+    }, function()
+        PL.th_busy = false
+        local f = io.open(path, "rb")
+        local size = f and f:seek("end") or 0
+        if f then f:close() end
+        if size >= W * H * 4 then PL.th_ok[path] = true else PL.th_fail[path] = true end
+    end)
+end
+
 -- Queue actions. In folder mode the folder first becomes mpv's queue (same order,
 -- the playing file stays where it is), so moves and removals have something to act on.
 function PL.to_queue()
@@ -2379,6 +2448,7 @@ end
 function PL.draw(g, now)
     local P = st.pl
     st.pl_edge = nil
+    PL.want = nil
     if not P then st.pl_rect = nil return end
     local sc = g.sc
     local p = clamp((now - P.t0) / PL.ANIM, 0, 1)
@@ -2517,6 +2587,10 @@ function PL.draw(g, now)
         local cur = (idx == P.cur)
         if hv then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 215)
         elseif cur then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 234) end
+        if hv and not cur and live and it.key then                  -- hover thumbnail after a short wait
+            if PL.hov_id ~= id then PL.hov_id, PL.hov_t = id, now end
+            if now - PL.hov_t > 0.35 then PL.want = { it = it, r = r, edge = x + w, g = g } end
+        end
         local cy = r.y + r.h / 2
         if cur then
             local ix = x + pad + 3 * sc
@@ -2562,6 +2636,10 @@ function PL.draw(g, now)
     if P.scroll + vis < nr then
         local by = y + h - 9 * sc
         shape(path_poly({ { ax - 5 * sc, by - 6 * sc }, { ax + 5 * sc, by - 6 * sc }, { ax, by } }), T.dim, 0)
+    end
+    if PL.want and PL.th_rect then                               -- frame around the thumbnail
+        local tr = PL.th_rect
+        shape(path_rrect(tr.x - 4 * sc, tr.y - 4 * sc, tr.w + 8 * sc, tr.h + 8 * sc, 10 * sc), T.bg, 0x10, outline_style(sc))
     end
     AF = nil
 end
@@ -2776,6 +2854,8 @@ local function render()
                 card(r)
             end
         end
+        PL.want = nil
+        PL.thumb_sync()                                  -- no drawer on the start screen
         if st.layer then draw_layer(g, {}) end
         if st.toast and now < st.toast.t1 then
             local note = st.toast.text
@@ -2912,6 +2992,7 @@ local function render()
 
     -- ---------- playlist drawer (under the pill and panels) ----------
     PL.draw(g, now)
+    PL.thumb_sync()
 
     if st.fade > 0.001 then
         -- ---------- title + mode badge ----------
