@@ -910,7 +910,11 @@ esc_layer = function()
     if st.layer then
         if st.layer.prev then go_back() else close_layer() end
     elseif st.pl and not st.pl.closing then
-        PL.toggle()
+        if st.fade > 0.5 then
+            PL.toggle()
+        else                                        -- drawer hidden with the pill: Esc acts as usual
+            mp.set_property_bool("fullscreen", false)
+        end
     end
 end
 
@@ -931,7 +935,7 @@ function PL.refresh()
                 name = (fn:match("([^/\\]+)$") or fn):gsub("%.[^.]+$", "")
             end
             local ap = abs_path(fn)
-            P.items[i] = { name = name, index = i - 1, key = ap and (ap:lower():gsub("/", "\\")) }
+            P.items[i] = { name = name, index = i - 1, file = ap, key = ap and (ap:lower():gsub("/", "\\")) }
             if e.current or e.playing then P.cur = i end
         end
     else
@@ -941,11 +945,55 @@ function PL.refresh()
         P.dir = dir
         for i, f in ipairs(list or {}) do
             local fp = utils.join_path(dir, f)
-            P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = fp, key = (fp:lower():gsub("/", "\\")) }
+            P.items[i] = { name = (f:gsub("%.[^.]+$", "")), path = fp, file = fp, key = (fp:lower():gsub("/", "\\")) }
             if f == file then P.cur = i end
         end
     end
     P.want_center = true                          -- scroll the playing file into view
+    PL.probe_next()
+end
+
+-- Durations of files not played yet: a hidden mpv opens each one (one at a time,
+-- no window, no config) and prints its length; results are saved in st.seen.
+PL.failed = {}
+function PL.probe_next()
+    local P = st.pl
+    if not P or P.closing or PL.busy then return end
+    for _, it in ipairs(P.items) do
+        local sn = it.key and st.seen[it.key]
+        if it.file and not PL.failed[it.key] and not (type(sn) == "table" and (sn.d or 0) > 0) then
+            PL.busy = true
+            mp.command_native_async({
+                name = "subprocess", playback_only = false, capture_stdout = true, capture_stderr = true,
+                args = { "mpv", "--no-config", "--load-scripts=no", "--vo=null", "--ao=null", "--aid=no",
+                         "--sid=no", "--hwdec=no", "--frames=1", "--term-playing-msg=SATORIDUR=${=duration}",
+                         "--", it.file },
+            }, function(ok, res)
+                PL.busy = false
+                local out = (ok and type(res) == "table") and ((res.stdout or "") .. (res.stderr or "")) or ""
+                local d = tonumber(out:match("SATORIDUR=([%d%.]+)"))
+                if d and d > 0 then
+                    local e = st.seen[it.key]
+                    if type(e) ~= "table" then e = { t = 0 }; st.seen[it.key] = e end
+                    e.d = math.floor(d)
+                    PL.dirty = true
+                else
+                    PL.failed[it.key] = true
+                end
+                PL.probe_next()
+            end)
+            return
+        end
+    end
+    if PL.dirty then PL.dirty = false; save_state() end
+end
+
+-- "2h 14m" / "35m"
+function PL.hm(t)
+    local m = math.floor((t or 0) / 60 + 0.5)
+    if m < 1 then return "<1m" end
+    if m < 60 then return m .. "m" end
+    return math.floor(m / 60) .. "h " .. (m % 60) .. "m"
 end
 
 PL.toggle = function()
@@ -2155,7 +2203,9 @@ function PL.draw(g, now)
     local e = 1 - (1 - p) ^ 3
     if P.closing and p >= 1 then st.pl, st.pl_rect = nil, nil return end
     local a = P.closing and (1 - e) or e
-    local live = not P.closing
+    a = a * st.fade * st.fade * (3 - 2 * st.fade)     -- hides and returns together with the pill
+    if a < 0.002 then st.pl_rect = nil return end
+    local live = not P.closing and a > 0.5
     local w = PL.W * sc
     local x = 14 * sc - (1 - a) * 40 * sc                -- left edge, slides in from the left
     local y = (TOPBAR_H + 14) * sc
@@ -2193,7 +2243,27 @@ function PL.draw(g, now)
     else
         sub = P.dir and ((P.dir:gsub("[/\\]+$", "")):match("([^/\\]+)$")) or ""
     end
-    text(x + pad, y + 58 * sc, trunc(sub, 40), 14 * sc, T.dim, 4)
+    local left, unknown = 0, false                              -- unwatched time in the list
+    for i, it in ipairs(P.items) do
+        if i == P.cur then
+            local d = mp.get_property_number("duration")
+            if d then left = left + math.max(0, d - (mp.get_property_number("time-pos") or 0)) end
+        else
+            local e = it.key and st.seen[it.key]
+            if type(e) == "table" and (e.d or 0) > 0 then
+                if not e.done then left = left + math.max(0, e.d - (((e.p or 0) >= 30) and e.p or 0)) end
+            else
+                unknown = true
+            end
+        end
+    end
+    local ltxt = nil
+    if n > 0 then
+        ltxt = (left < 1 and not unknown) and "All watched"
+            or (PL.hm(left) .. (unknown and "+" or "") .. " left")
+        text(x + w - pad, y + 58 * sc, ltxt, 13 * sc, T.dim, 6)
+    end
+    text(x + pad, y + 58 * sc, trunc(sub, ltxt and 26 or 40), 14 * sc, T.dim, 4)
     shape(path_rect(x + pad, y + 76 * sc, w - 2 * pad, 1 * sc), T.line, 160)
 
     -- rows
@@ -2226,9 +2296,10 @@ function PL.draw(g, now)
         else
             text(x + pad + 8 * sc, cy, tostring(idx), 13 * sc, T.dim, 5)
         end
-        local sn = (not cur) and it.key and st.seen[it.key] or nil
-        local done = type(sn) == "table" and sn.done
-        local part = type(sn) == "table" and not done and (sn.p or 0) >= 30 and (sn.d or 0) > 0
+        local sn = it.key and st.seen[it.key] or nil
+        if type(sn) ~= "table" then sn = nil end
+        local done = (not cur) and sn and sn.done
+        local part = (not cur) and sn and not done and (sn.p or 0) >= 30 and (sn.d or 0) > 0
         text(x + pad + 30 * sc, cy, trunc(it.name, maxch), 16 * sc,
              (cur or hv) and T.accent or (done and T.dim or T.text), 4, 0, cur)
         local mx = r.x + r.w - 16 * sc                               -- right edge for the mark
@@ -2244,6 +2315,11 @@ function PL.draw(g, now)
             local bx, bw = x + pad + 30 * sc, r.w - 30 * sc - 92 * sc
             shape(path_rect(bx, r.y + r.h - 7 * sc, bw, 2 * sc), T.accent, 205)
             shape(path_rect(bx, r.y + r.h - 7 * sc, math.max(1, bw * f), 2 * sc), T.accent, 60)
+        else                                                         -- not started / playing: length
+            local d = cur and mp.get_property_number("duration") or (sn and sn.d)
+            if d and d > 0 then
+                text(mx, cy, fmt_time(d), 13 * sc, cur and T.accent or T.dim, 6)
+            end
         end
         button(id, r, function()
             if cur then return end
@@ -2514,7 +2590,8 @@ local function render()
     st.idle = false
 
     -- visibility + animation
-    local show = (now - st.last_activity < HIDE_AFTER) or over_pill() or over_layer()
+    local over_pl = st.pl_rect ~= nil and st.mouse_in and point_in(st.pl_rect, st.mouse_x, st.mouse_y)
+    local show = (now - st.last_activity < HIDE_AFTER) or over_pill() or over_layer() or over_pl
         or st.drag ~= nil or st.layer ~= nil or over_skip() or over_top()
     local step = dt / FADE_TIME
     if show then st.fade = math.min(1, st.fade + step) else st.fade = math.max(0, st.fade - step) end
@@ -3131,7 +3208,7 @@ local function render()
         return
     end
     local only_mini = st.fade <= 0.001 and not st.skip_rect and not note and not hud and not up
-        and not st.resume_card and not st.pl
+        and not st.resume_card
     if only_mini and overlay_on and now - st.last_mini < 0.2 then return end
     if only_mini then st.last_mini = now end
 
