@@ -52,6 +52,7 @@ local st = {
     last_activity = -100, fade = 0,
     drag = nil, drag_hit = nil, pressed = nil, press_hit = nil, hover = nil,
     layer = nil,
+    pl = nil, pl_rect = nil,               -- playlist drawer (left side)
     E = {}, geo = nil,
     tracks = {}, chapters = {},
     last_seek = 0,
@@ -794,6 +795,7 @@ local SHORTCUTS = {
     { id = "stats",    label = "Stats",               key = "F10" },
     { id = "theme",    label = "Theme",               key = "F7" },
     { id = "minibar",  label = "Mini bar",            key = "F8" },
+    { id = "playlist", label = "Playlist",            key = "l" },
     { id = "help",     label = "Shortcut help",       key = "?" },
     { group = "Picture" },
     { id = "neural",   label = "Neural upscale",      key = "F1" },
@@ -838,6 +840,18 @@ end
 
 local esc_layer = nil      -- Esc: back one panel, or close at the top
 
+-- Playlist drawer state and functions live in one table (Lua allows only 200 locals here)
+local PL = { W = 380, ANIM = 0.18, ROW = 40 }      -- width, row height (1080p), slide time
+
+-- Esc stays bound while a panel or the playlist drawer is open
+function PL.sync_esc()
+    if st.layer or (st.pl and not st.pl.closing) then
+        mp.add_forced_key_binding("ESC", "pill-esc", esc_layer)
+    else
+        mp.remove_key_binding("pill-esc")
+    end
+end
+
 local function close_layer()
     st.conflict = nil
     if st.capture and stop_capture then stop_capture(false) end
@@ -845,7 +859,7 @@ local function close_layer()
     if st.edit and end_edit then end_edit(false) end
     if st.layer then
         st.layer = nil
-        mp.remove_key_binding("pill-esc")
+        PL.sync_esc()
     end
 end
 
@@ -875,7 +889,37 @@ local function go_back()
 end
 
 esc_layer = function()
-    if st.layer and st.layer.prev then go_back() else close_layer() end
+    if st.layer then
+        if st.layer.prev then go_back() else close_layer() end
+    elseif st.pl and not st.pl.closing then
+        PL.toggle()
+    end
+end
+
+------------------------------------------------------------------
+-- Playlist drawer: videos in the current folder, on the left side
+------------------------------------------------------------------
+function PL.refresh()
+    local P = st.pl
+    if not P then return end
+    local dir, file, list = scan_dir()
+    P.dir, P.file, P.list, P.cur = dir, file, list or {}, nil
+    for i, f in ipairs(P.list) do if f == file then P.cur = i end end
+    P.want_center = true                          -- scroll the playing file into view
+end
+
+PL.toggle = function()
+    local now = mp.get_time()
+    if st.pl and not st.pl.closing then
+        st.pl.closing, st.pl.t0 = true, now       -- slide out, then removed while drawing
+    elseif mp.get_property_bool("idle-active") then
+        toast("Open a video first", 1.4)
+        return
+    else
+        st.pl = { t0 = now, scroll = 0 }
+        PL.refresh()
+    end
+    PL.sync_esc()
 end
 
 local function open_list(kind, anchor)
@@ -933,6 +977,7 @@ local function open_list(kind, anchor)
             add("Sleep timer  (" .. sleep_status() .. ")", function() open_list("sleep", "more") end)
             add("Add bookmark", add_bookmark)
             add("Bookmarks", function() open_list("bookmarks", "more") end)
+            add("Playlist", function() PL.toggle() end, st.pl ~= nil and not st.pl.closing)
             add("Screenshot", function() mp.commandv("screenshot"); toast("Screenshot saved", 1.5) end)
             add("Tools", function() set_layer({ kind = "tools", anchor = "more" }) end)
         end
@@ -1057,8 +1102,9 @@ local function tools_tiles()
           run = function() set_layer({ kind = "picture", anchor = "more" }) end },
         { label = "Sync delays", status = "adjust",
           run = function() set_layer({ kind = "delays", anchor = "more" }) end },
-        { label = "Episodes", status = "browse",
-          run = function() open_list("episodes", "more") end },
+        { label = "Playlist", status = (st.pl and not st.pl.closing) and "OPEN" or "show",
+          on = st.pl ~= nil and not st.pl.closing,
+          run = function() close_layer(); PL.toggle() end },
         { label = "Continue", status = "recent", run = function() open_list("recent", "more") end },
         { label = "Subtitle style", status = "adjust",
           run = function() set_layer({ kind = "subs", anchor = "more" }) end },
@@ -1468,6 +1514,7 @@ local function layout(g)
     end
     place("fs",    30 * sc, 12 * sc)
     place("more",  30 * sc, 12 * sc)
+    place("list",  30 * sc, 12 * sc)
     place("speed", 54 * sc, 12 * sc)
     place("audio", 58 * sc, 12 * sc)
     place("sub",   46 * sc, 0)
@@ -1626,7 +1673,7 @@ draw_layer_inner = function(g, E)
         for _, t in ipairs(tiles) do by[t.label] = t end
         local GROUPS = {
             { "Picture",  { "Neural upscale", "Mode", "Quality", "Original", "Deband", "Denoise", "Picture", "Light scrub" } },
-            { "Playback", { "Episodes", "Continue", "Auto-next", "Skip Opening", "Sleep timer", "A-B loop", "Screenshot" } },
+            { "Playback", { "Playlist", "Continue", "Auto-next", "Skip Opening", "Sleep timer", "A-B loop", "Screenshot" } },
             { "Sound and subtitles", { "Subtitle style", "Sync delays", "Night mode" } },
             { "Interface", { "Theme", "Mini bar", "Notifications", "Stats", "Shortcuts", "Interface" } },
         }
@@ -2059,6 +2106,99 @@ end
 ------------------------------------------------------------------
 -- Rendering
 ------------------------------------------------------------------
+function PL.draw(g, now)
+    local P = st.pl
+    st.pl_edge = nil
+    if not P then st.pl_rect = nil return end
+    local sc = g.sc
+    local p = clamp((now - P.t0) / PL.ANIM, 0, 1)
+    local e = 1 - (1 - p) ^ 3
+    if P.closing and p >= 1 then st.pl, st.pl_rect = nil, nil return end
+    local a = P.closing and (1 - e) or e
+    local live = not P.closing
+    local w = PL.W * sc
+    local x = 14 * sc - (1 - a) * 40 * sc                -- left edge, slides in from the left
+    local y = (TOPBAR_H + 14) * sc
+    local h = math.max(220 * sc, g.base_py - 16 * sc - y)
+    local box = { x = x, y = y, w = w, h = h }
+    st.pl_edge = x + w           -- the mode badge sits beside the drawer (follows the slide)
+    st.pl_rect = live and box or nil
+    if live then st.fcards_new[#st.fcards_new + 1] = box end
+    local function button(id, r, run)
+        if live then st.fhits_new[#st.fhits_new + 1] = { id = id, r = r, run = run } end
+    end
+    AF = a
+    shape(path_rrect(x, y, w, h, 20 * sc), T.bg, 0x28, outline_style(sc))
+
+    -- header: title, "4 / 12", close
+    local pad = 20 * sc
+    local n = #P.list
+    text(x + pad, y + 32 * sc, "Playlist", 19 * sc, T.text, 4, 0, true)
+    if n > 0 then
+        text(x + w - 58 * sc, y + 32 * sc, (P.cur and (P.cur .. " / ") or "") .. n, 15 * sc, T.dim, 6)
+    end
+    local cb = { x = x + w - 48 * sc, y = y + 16 * sc, w = 32 * sc, h = 32 * sc }
+    local chov = st.hover == "f:pl_close"
+    if chov then shape(path_rrect(cb.x, cb.y, cb.w, cb.h, 9 * sc), T.accent, 215) end
+    do
+        local cx, cy, s, t = cb.x + cb.w / 2, cb.y + cb.h / 2, 6 * sc, 1.1 * sc
+        local c = chov and T.accent or T.dim
+        shape(path_poly({ { cx - s, cy - s + t }, { cx - s + t, cy - s }, { cx + s, cy + s - t }, { cx + s - t, cy + s } }), c, 0)
+        shape(path_poly({ { cx + s - t, cy - s }, { cx + s, cy - s + t }, { cx - s + t, cy + s }, { cx - s, cy + s - t } }), c, 0)
+    end
+    button("f:pl_close", cb, PL.toggle)
+    local folder = P.dir and ((P.dir:gsub("[/\\]+$", "")):match("([^/\\]+)$")) or ""
+    text(x + pad, y + 58 * sc, trunc(folder, 40), 14 * sc, T.dim, 4)
+    shape(path_rect(x + pad, y + 76 * sc, w - 2 * pad, 1 * sc), T.line, 160)
+
+    -- rows
+    local ly0 = y + 84 * sc
+    local rh = PL.ROW * sc
+    local vis = math.max(1, math.floor((y + h - 12 * sc - ly0) / rh))
+    if P.want_center and P.cur then
+        P.scroll = P.cur - math.floor(vis / 2) - 1
+        P.want_center = false
+    end
+    P.scroll = clamp(math.floor(P.scroll or 0), 0, math.max(0, n - vis))
+    if n == 0 then
+        text(x + w / 2, ly0 + 40 * sc, P.dir and "No videos in this folder" or "Not a file on this PC",
+             16 * sc, T.dim, 5)
+    end
+    local maxch = math.max(8, math.floor((w - 2 * pad - 46 * sc) / (8.4 * sc)))
+    for i = 1, math.min(vis, n - P.scroll) do
+        local idx = P.scroll + i
+        local f = P.list[idx]
+        local r = { x = x + 8 * sc, y = ly0 + (i - 1) * rh, w = w - 16 * sc, h = rh - 2 * sc }
+        local id = "f:pl" .. idx
+        local hv = st.hover == id
+        local cur = (idx == P.cur)
+        if hv then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 215)
+        elseif cur then shape(path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 234) end
+        local cy = r.y + r.h / 2
+        if cur then
+            local ix = x + pad + 3 * sc
+            shape(path_poly({ { ix, cy - 6 * sc }, { ix, cy + 6 * sc }, { ix + 10 * sc, cy } }), T.accent, 0)
+        else
+            text(x + pad + 8 * sc, cy, tostring(idx), 13 * sc, T.dim, 5)
+        end
+        text(x + pad + 30 * sc, cy, trunc((f:gsub("%.[^.]+$", "")), maxch), 16 * sc,
+             (cur or hv) and T.accent or T.text, 4, 0, cur)
+        button(id, r, function()
+            if not cur then mp.commandv("loadfile", utils.join_path(P.dir, f), "replace") end
+        end)
+    end
+    -- more above / below
+    local ax = x + w - 24 * sc
+    if P.scroll > 0 then
+        shape(path_poly({ { ax - 5 * sc, ly0 - 1 * sc }, { ax + 5 * sc, ly0 - 1 * sc }, { ax, ly0 - 7 * sc } }), T.dim, 0)
+    end
+    if P.scroll + vis < n then
+        local by = y + h - 9 * sc
+        shape(path_poly({ { ax - 5 * sc, by - 6 * sc }, { ax + 5 * sc, by - 6 * sc }, { ax, by } }), T.dim, 0)
+    end
+    AF = nil
+end
+
 local function is_intro_title(title)
     title = (title or ""):lower()
     return title:find("opening", 1, true) ~= nil or title:find("intro", 1, true) ~= nil
@@ -2097,7 +2237,7 @@ end
 local TIP_TEXT = {
     tb_close = "Close", tb_min = "Minimize", tb_pin = "Always on top", volnum = "Click to type the volume",
     prev = "Previous episode", next = "Next episode", back = "Back 10 seconds", fwd = "Forward 10 seconds",
-    more = "Tools", speed = "Playback speed", audio = "Audio tracks", sub = "Subtitles",
+    more = "Tools", list = "Playlist", speed = "Playback speed", audio = "Audio tracks", sub = "Subtitles",
     time = "Click: elapsed / time left", vol = "Volume (wheel to adjust)",
 }
 
@@ -2197,6 +2337,7 @@ local function render()
     if ticker then
         local animating = st.drag ~= nil or (st.fade > 0.001 and st.fade < 0.999)
             or (st.layer_t0 ~= nil and now - st.layer_t0 < 0.3)
+            or (st.pl ~= nil and now - st.pl.t0 < PL.ANIM + 0.05)
         ticker.timeout = animating and (1 / 60) or ((st.fade >= 0.999) and (1 / 30) or (1 / 20))
     end
 
@@ -2401,6 +2542,9 @@ local function render()
     end
     local dfrac = st.disp_seek
 
+    -- ---------- playlist drawer (under the pill and panels) ----------
+    PL.draw(g, now)
+
     if st.fade > 0.001 then
         -- ---------- title + mode badge ----------
         draw_topbar(g)
@@ -2411,8 +2555,9 @@ local function render()
             local label = mode .. "  |  Upscale " .. (nk and "ON" or "OFF")
             local bw2 = #label * 9.6 * sc + 26 * sc
             local by0 = st.top_rect.y + st.top_rect.h + 12 * sc
-            shape(path_rrect(18 * sc, by0, bw2, 28 * sc, 14 * sc), T.bg, BG_ALPHA, outline_style(sc))
-            text(18 * sc + bw2 / 2, by0 + 14 * sc, label, 14 * sc, nk and T.accent or T.dim, 5, 0, true)
+            local bx0 = st.pl_edge and math.max(18 * sc, st.pl_edge + 14 * sc) or 18 * sc   -- beside the playlist
+            shape(path_rrect(bx0, by0, bw2, 28 * sc, 14 * sc), T.bg, BG_ALPHA, outline_style(sc))
+            text(bx0 + bw2 / 2, by0 + 14 * sc, label, 14 * sc, nk and T.accent or T.dim, 5, 0, true)
         end
 
         -- ---------- pill background ----------
@@ -2523,6 +2668,17 @@ local function render()
             local r = E.more
             local c = (hot("more") or (st.layer and st.layer.kind ~= "list")) and T.accent or T.text
             for i = -1, 1 do shape(path_circle(r.cx + i * 7 * sc, y, 2.3 * sc), c, 0) end
+        end
+
+        hl("list")
+        do
+            local r = E.list
+            local c = (hot("list") or (st.pl and not st.pl.closing)) and T.accent or T.text
+            for i = -1, 1 do
+                local yy = y + i * 6 * sc
+                shape(path_circle(r.cx - 7 * sc, yy, 1.7 * sc), c, 0)
+                shape(path_rect(r.cx - 3 * sc, yy - 1 * sc, 12 * sc, 2 * sc), c, 0)
+            end
         end
 
         hl("speed")
@@ -2911,7 +3067,7 @@ local function render()
         return
     end
     local only_mini = st.fade <= 0.001 and not st.skip_rect and not note and not hud and not up
-        and not st.resume_card
+        and not st.resume_card and not st.pl
     if only_mini and overlay_on and now - st.last_mini < 0.2 then return end
     if only_mini then st.last_mini = now end
 
@@ -3063,6 +3219,7 @@ local function activate(id)
         st.time_mode = (st.time_mode == "remaining") and "elapsed" or "remaining"
         save_state()
     elseif id == "more" then toggle_tools()
+    elseif id == "list" then PL.toggle()
     elseif id == "sub" or id == "audio" or id == "speed" then open_list(id, id)
     end
 end
@@ -3270,6 +3427,10 @@ end
 
 local function on_wheel(dir)
     activity()
+    if st.pl_rect and st.mouse_in and not over_layer() and point_in(st.pl_rect, st.mouse_x, st.mouse_y) then
+        st.pl.scroll = (st.pl.scroll or 0) - dir * 3
+        return
+    end
     local L = st.layer
     if L and L.kind == "keys" and over_layer() then
         L.scroll = (L.scroll or 0) - dir * 2
@@ -3374,6 +3535,7 @@ mp.observe_property("fullscreen", "bool", function() activity() end)
 mp.register_event("file-loaded", function()
     activity()
     close_layer()
+    if st.pl and not st.pl.closing then PL.refresh() end
     st.skip_done = false
     st.drag_frac, st.hold_until, st.disp_seek = nil, nil, 0
     st.loaded_at = mp.get_time()
@@ -3522,6 +3684,7 @@ local ACTION_FN = {
     stats    = toggle_stats,
     theme    = cycle_theme,
     minibar  = cycle_mini,
+    playlist = function() PL.toggle() end,
     help     = function()
         if st.layer and st.layer.kind == "help" then close_layer() else set_layer({ kind = "help" }) end
     end,
