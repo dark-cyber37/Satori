@@ -52,7 +52,11 @@ Satori follows an evening of watching, from opening the player to the last episo
 ### <img src="docs/moon-3.svg" width="22" alt=""> When the episode ends
 
 - *Skip Opening* jumps past the opening on episodes that mark it as a chapter.
-- An *Up next* card counts down and plays the next file in the folder.
+- An *Up next* card counts down and plays the next file, on into the next season folder.
+- Press `l` for the playlist: every episode in the folder, grouped by season folders,
+  or the files you dropped together. It marks what you've watched, shows each length,
+  the time left and a preview on hover. Drag to reorder, right-click to play next or
+  remove, shuffle or loop.
 - The sleep timer pauses after this episode, or after 15 to 90 minutes.
 - Your audio and subtitle choice is remembered for the whole series.
 
@@ -74,6 +78,7 @@ Windows SmartScreen may warn about the `.bat` file: choose *More info > Run anyw
 | Show controls | Move the mouse |
 | Menu | Right-click |
 | Tools | `...` button in the pill |
+| Playlist | Press `l`, or the list button in the pill |
 | All shortcuts | Press `?` |
 | Change a shortcut | Tools > Shortcuts, click an action, press a key |
 | Compare with original | Hold `Tab` (double-tap to stay) |

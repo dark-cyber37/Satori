@@ -2,7 +2,7 @@
 
 All notable changes to Satori. Versions follow the GitHub release tags.
 
-## v1.0 (2026-12-13)
+## v1.0 (2026-12-19)
 
 First public release.
 
@@ -18,3 +18,10 @@ First public release.
 - Subtitle style, sync delays, second subtitle, night mode audio
 - Tools panel in sections with breadcrumbs, back navigation and transitions
 - Rebindable shortcuts, including mouse side buttons, with conflict swap
+- Playlist drawer (`l`): folder or dropped queue, season folders grouped, watched
+  marks, lengths and time left, hover previews, drag to reorder, play next,
+  remove, shuffle and loop
+- Next / previous and Up next continue into the adjacent season folder
+- Installer: updates in place on reinstall, asks to close mpv first, finds the real
+  mpv.exe behind Scoop / Chocolatey / WinGet links, warns about mpv older than 0.38,
+  and keeps its window open on errors
