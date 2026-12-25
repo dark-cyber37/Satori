@@ -960,7 +960,18 @@ local function on_down()
             end
             return
         end
-        if D.over_layer() then st.swallow = true return end
+        if D.over_layer() then
+            if st.layer.kind == "settings" and st.layer.rect then
+                local r = st.layer.rect
+                st.drag = "settings"
+                st.drag_ox = x - r.x
+                st.drag_oy = y - r.y
+                st.layer.pos = { x = r.x, y = r.y }
+                return
+            end
+            st.swallow = true
+            return
+        end
         local id = pill_hit()
         local was_anchor = (id ~= nil and (id == st.layer.anchor or id == st.layer.sub))
         P.close_layer()
@@ -1106,6 +1117,8 @@ local function on_mouse_pos(_, pos)
             vol_to_mouse()
         elseif st.drag == "slider" and st.drag_hit then
             apply_slider(st.drag_hit)
+        elseif st.drag == "settings" and st.layer and st.layer.kind == "settings" then
+            st.layer.pos = { x = pos.x - (st.drag_ox or 0), y = pos.y - (st.drag_oy or 0) }
         elseif not st.drag and st.pressed and st.pl and not st.pl.closing then
             local idx = tonumber(st.pressed:match("^f:pl(%d+)$"))
             if idx and math.abs(pos.y - (st.press_y or pos.y)) > 6 then

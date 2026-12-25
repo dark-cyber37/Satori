@@ -108,8 +108,17 @@ function S.draw(g, L)
 
     local w2 = math.min(920 * sc, g.w - 48 * sc)
     local h2 = math.min(600 * sc, g.h - 80 * sc)
-    local x = (g.w - w2) / 2
-    local y = math.max((cfg.TOPBAR_H + 12) * sc, (g.h - h2) / 2)
+    local min_x, max_x = 8 * sc, math.max(8 * sc, g.w - w2 - 8 * sc)
+    local min_y, max_y = (cfg.TOPBAR_H + 6) * sc, math.max((cfg.TOPBAR_H + 6) * sc, g.h - h2 - 8 * sc)
+    local x, y
+    if L.pos then
+        x = C.clamp(L.pos.x, min_x, max_x)
+        y = C.clamp(L.pos.y, min_y, max_y)
+        L.pos.x, L.pos.y = x, y
+    else
+        x = (g.w - w2) / 2
+        y = math.max((cfg.TOPBAR_H + 12) * sc, (g.h - h2) / 2)
+    end
     L.rect = { x = x, y = y, w = w2, h = h2 }
 
     D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x14, D.outline_style(sc))
