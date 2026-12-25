@@ -94,7 +94,8 @@ Windows SmartScreen may warn about the `.bat` file: choose *More info > Run anyw
 ## Something not working?
 
 Open an [issue](../../issues/new/choose) and include the red lines from mpv's console
-(press `` ` `` in mpv). Changes between versions are listed in the [CHANGELOG](CHANGELOG.md).
+(press `` ` `` in mpv). Changes between versions are listed in the [CHANGELOG](CHANGELOG.md),
+and planned features are tracked in the [ROADMAP](docs/ROADMAP.md).
 
 ## Uninstall
 

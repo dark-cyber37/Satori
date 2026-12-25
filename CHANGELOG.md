@@ -2,6 +2,18 @@
 
 All notable changes to Satori. Versions follow the GitHub release tags.
 
+## v1.2.1 (2026-12-26)
+
+- **Post-update restart prompt:**
+  - After installing an update in place, Satori now prompts with **`Restart now`** and
+    **`Later`** (in Settings > About and as a floating prompt card if Settings was closed)
+  - **`Restart now`** saves progress and window state, relaunches mpv at the same
+    timestamp if a video is playing, and closes the old window
+- **Repository & release automation:**
+  - Release workflow now extracts release notes automatically from `CHANGELOG.md`
+  - Standardized `LICENSE` for clean GitHub MIT detection, refreshed `README.md`, and
+    added `CONTRIBUTING.md`, `SECURITY.md`, PR template, and `docs/ROADMAP.md`
+
 ## v1.2 (2026-12-25)
 
 - **Settings window** (press `,`, Tools > Settings, or right-click > Settings):

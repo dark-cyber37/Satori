@@ -20,7 +20,7 @@ local C = {
 -- Settings (safe to tweak)
 ------------------------------------------------------------------
 local cfg = {
-    VERSION     = "v1.2",
+    VERSION     = "v1.2.1",
     WIDTH_FRAC  = 0.55,     -- pill width as a fraction of window width
     HIDE_AFTER  = 3.0,      -- seconds of mouse inactivity before hiding
     FADE_TIME   = 0.22,

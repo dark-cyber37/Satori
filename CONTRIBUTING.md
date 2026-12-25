@@ -5,13 +5,13 @@ Thanks for taking an interest in improving Satori.
 ## Development setup
 
 1. Clone the repository and open it on Windows 10/11 with mpv (`0.38+`) installed.
-2. Edit files under `files/` (do not edit your installed mpv config directly).
+2. Edit files under `files/` (do not edit the installed mpv config directly).
 3. Run the local validation check before committing:
    ```powershell
    .\scripts\build-release.ps1 -CheckOnly
    ```
    This validates PowerShell syntax, required assets/shaders/licenses, and loads all Lua scripts in headless `mpv`.
-4. Test your changes in mpv by running `.\files\install.ps1` (updates your local mpv config in place).
+4. Test changes in mpv by running `.\files\install.ps1` (updates the local mpv config in place).
 
 ## Guidelines
 
