@@ -621,17 +621,17 @@ local function render()
         C.AF = nil
     end
 
-    -- Resume card
-    if st.resume_card then
+    -- Resume card (shifts to top-center when a popup layer is open so it never overlaps Quick Tools / menus)
+    if st.resume_card and not (st.layer and st.layer.kind == "settings") then
         local rc = st.resume_card
         local left = rc.until_t - now
         if left <= 0 then
             st.resume_card = nil
         else
             C.AF = C.clamp(math.min(now - rc.t0, left) / 0.25, 0, 1)
-            local cw, ch = 470 * sc, 58 * sc
+            local cw, ch = 500 * sc, 58 * sc
             local cx0 = (g.w - cw) / 2
-            local cy0 = g.base_py - 18 * sc - ch
+            local cy0 = st.layer and ((cfg.TOPBAR_H + 18) * sc) or (g.base_py - 18 * sc - ch)
             local r = { x = cx0, y = cy0, w = cw, h = ch }
             st.fcards_new[#st.fcards_new + 1] = r
             D.shape(D.path_rrect(cx0, cy0, cw, ch, ch / 2), T.bg, 0x20, D.outline_style(sc))
@@ -658,7 +658,7 @@ local function render()
         C.AF = 1
         local cw, ch = 480 * sc, 56 * sc
         local cx0 = (g.w - cw) / 2
-        local cy0 = g.base_py - 18 * sc - ch
+        local cy0 = st.layer and ((cfg.TOPBAR_H + 18) * sc) or (g.base_py - 18 * sc - ch)
         local r = { x = cx0, y = cy0, w = cw, h = ch }
         st.fcards_new[#st.fcards_new + 1] = r
         D.shape(D.path_rrect(cx0, cy0, cw, ch, ch / 2), T.bg, 0x18, D.outline_style(sc))
@@ -1037,6 +1037,17 @@ local function on_down()
         if eh and eh.id == "val:" .. st.edit.prop then st.swallow = true return end
         if st.edit.prop == "volume" and pill_hit() == "volnum" then st.swallow = true return end
         ED.commit()
+    end
+
+    -- floating prompt cards (Resume / Restart) are drawn above popups, so they take click priority
+    do
+        local fh = D.fhit_at(x, y)
+        if fh and (fh.id:sub(1, 6) == "f:res_" or fh.id:sub(1, 6) == "f:upd_") then
+            st.on_ui = true
+            st.pressed = fh.id
+            st.fpress = fh
+            return
+        end
     end
 
     if st.layer then
