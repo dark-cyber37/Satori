@@ -82,9 +82,10 @@ function S.reset_all_settings()
     st.lightscrub = true
     st.ui = { hide = 3, trans = 23, width = 55 }
     F.apply_ui()
-    st.subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false }
+    st.subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false, font = "Default" }
     F.apply_subs()
     for _, p in ipairs(PIC) do mp.set_property_number(p[1], 0) end
+    st.update_freq = "daily"
     st.keys = {}
     st.conflict = nil
     KB.apply()
@@ -155,6 +156,9 @@ function S.draw(g, L)
             D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 10 * sc), T.accent, 232)
         end
         D.text(r.x + 16 * sc, r.y + r.h / 2, tb.label, 16 * sc, (act or hv) and T.accent or T.text, 4, 0, act)
+        if tb.id == "about" and C.UP and C.UP.state == "available" then
+            D.shape(D.path_circle(r.x + r.w - 16 * sc, r.y + r.h / 2, 4 * sc), T.accent, 0)
+        end
     end
 
     -- right pane header + close button
@@ -364,6 +368,14 @@ function S.draw(g, L)
         section("Typography & layout")
         stepper_row("Size", "sub-scale", ED.SCALE, function(v) return string.format("%.2fx", v) end, "wheel = +/-0.05")
         stepper_row("Position", "sub-pos", ED.SUBPOS, function(v) return string.format("%d", math.floor(v + 0.5)) end, "100 = bottom")
+        local sf = s.font or "Default"
+        chips_row("Font", {
+            { "Default",   sf == "Default",   function() setsub("font", "Default") end },
+            { "Segoe UI",  sf == "Segoe UI",  function() setsub("font", "Segoe UI") end },
+            { "Trebuchet", sf == "Trebuchet", function() setsub("font", "Trebuchet") end },
+            { "Arial",     sf == "Arial",     function() setsub("font", "Arial") end },
+            { "Verdana",   sf == "Verdana",   function() setsub("font", "Verdana") end },
+        })
         chips_row("Color", {
             { "White",  s.color == "White",  function() setsub("color", "White") end },
             { "Yellow", s.color == "Yellow", function() setsub("color", "Yellow") end },
@@ -384,7 +396,7 @@ function S.draw(g, L)
         })
         D.text(px, y + h2 - 34 * sc, "Override also restyles ASS (anime) subtitles", 13 * sc, T.dim, 4)
         btn({ x = px + pw - 110 * sc, y = y + h2 - 50 * sc, w = 110 * sc, h = 32 * sc }, "Reset", 14 * sc, function()
-            st.subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false }
+            st.subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false, font = "Default" }
             F.apply_subs(); C.save_state()
         end, "st:subs-reset")
 
@@ -517,18 +529,49 @@ function S.draw(g, L)
         end
 
     elseif L.tab == "about" then
+        local UP = C.UP
         section("Satori")
-        D.text(px, cy + 14 * sc, "Satori  v1.2", 18 * sc, T.text, 4, 0, true)
-        D.text(px, cy + 38 * sc, "Floating controls, neural upscaling, and playlist drawer for mpv on Windows.", 14 * sc, T.dim, 4)
-        cy = cy + 68 * sc
+        D.text(px, cy + 14 * sc, "Satori  " .. cfg.VERSION, 18 * sc, T.text, 4, 0, true)
+        D.text(px, cy + 36 * sc, "Floating controls, neural upscaling, and playlist drawer for mpv on Windows.", 13 * sc, T.dim, 4)
+        cy = cy + 56 * sc
+
+        section("Updates")
+        local uf = st.update_freq or "daily"
+        local function set_uf(v) st.update_freq = v; C.save_state() end
+        chips_row("Auto-check", {
+            { "Off",      uf == "off",    function() set_uf("off") end },
+            { "Daily",    uf == "daily",  function() set_uf("daily") end },
+            { "Weekly",   uf == "weekly", function() set_uf("weekly") end },
+            { "5 opens",  uf == "5",      function() set_uf("5") end },
+            { "10 opens", uf == "10",     function() set_uf("10") end },
+        }, 125 * sc)
+        local ustat = "Current version: " .. cfg.VERSION
+        if UP.state == "checking" then ustat = "Checking GitHub for updates..."
+        elseif UP.state == "up_to_date" then ustat = "Up to date (" .. cfg.VERSION .. ")"
+        elseif UP.state == "available" and UP.latest then ustat = "Update available: " .. UP.latest.tag
+        elseif UP.state == "updating" then ustat = "Downloading & installing update..."
+        elseif UP.state == "updated" and UP.latest then ustat = "Updated to " .. UP.latest.tag .. " - restart mpv to apply"
+        elseif UP.state == "error" then ustat = UP.err or "Could not check for updates" end
+        D.text(px, cy + 16 * sc, ustat, 14 * sc,
+               (UP.state == "available" or UP.state == "updated") and T.accent or T.dim, 4, 0, UP.state == "available")
+        if UP.state == "available" then
+            btn({ x = px + pw - 238 * sc, y = cy, w = 114 * sc, h = 32 * sc }, "Release notes", 13 * sc,
+                UP.open_notes, "st:upd-notes")
+            btn({ x = px + pw - 116 * sc, y = cy, w = 116 * sc, h = 32 * sc }, "Update now", 13 * sc,
+                UP.install_now, "st:upd-install", true)
+        elseif UP.state ~= "checking" and UP.state ~= "updating" then
+            btn({ x = px + pw - 116 * sc, y = cy, w = 116 * sc, h = 32 * sc }, "Check now", 13 * sc,
+                function() UP.check(true) end, "st:upd-check")
+        end
+        cy = cy + 48 * sc
 
         section("Environment")
         local mpv_ver = mp.get_property("mpv-version") or "unknown"
         local vo = mp.get_property("current-vo") or mp.get_property("vo") or "-"
         local hw = mp.get_property("hwdec-current") or mp.get_property("hwdec") or "-"
         D.text(px, cy + 12 * sc, "Player: " .. mpv_ver, 14 * sc, T.text, 4)
-        D.text(px, cy + 34 * sc, "Video output: " .. vo .. "   |   Hardware decode: " .. hw, 14 * sc, T.dim, 4)
-        cy = cy + 64 * sc
+        D.text(px, cy + 34 * sc, "Video output: " .. vo .. "   |   Hardware decode: " .. hw, 13 * sc, T.dim, 4)
+        cy = cy + 56 * sc
 
         section("Reset")
         if st.confirm_reset then

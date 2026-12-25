@@ -304,8 +304,12 @@ local function set_first(names, val)
     return false
 end
 
+local SUB_FONTS   = { Default = "sans-serif", ["Segoe UI"] = "Segoe UI", Trebuchet = "Trebuchet MS",
+                      Arial = "Arial", Verdana = "Verdana" }
+
 function F.apply_subs_style()
     local s = st.subs
+    mp.set_property("sub-font", SUB_FONTS[s.font] or "sans-serif")
     mp.set_property("sub-color", SUB_COLORS[s.color] or "#FFFFFF")
     set_first({ "sub-outline-size", "sub-border-size" }, SUB_OUTLINE[s.outline] or 3)
     local box_ok = true
@@ -329,6 +333,15 @@ function F.capture_subs()
     st.subs.scale = math.floor((mp.get_property_number("sub-scale") or 1) * 100 + 0.5) / 100
     st.subs.pos = math.floor((mp.get_property_number("sub-pos") or 100) + 0.5)
     C.save_state()
+end
+
+function F.open_folder(path)
+    if not path or path == "" then return end
+    local p = (path:gsub("/", "\\"))
+    mp.command_native_async({
+        name = "subprocess", playback_only = false,
+        args = { "explorer.exe", "/select," .. p },
+    }, function() end)
 end
 
 function F.open_file_dialog()

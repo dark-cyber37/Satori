@@ -1,6 +1,6 @@
 -- main.lua - Satori floating "pill" playback controls for mpv
 -- Loaded automatically by mpv from scripts/pill-osc/main.lua
--- Modules: ctx.lua, draw.lua, features.lua, playlist.lua, panels.lua, settings.lua, shortcuts.lua
+-- Modules: ctx.lua, draw.lua, features.lua, playlist.lua, panels.lua, settings.lua, updater.lua, shortcuts.lua
 
 local C = require("ctx")
 require("draw")
@@ -8,6 +8,7 @@ require("features")
 require("playlist")
 require("panels")
 require("settings")
+require("updater")
 require("shortcuts")
 
 local mp, utils, st, T, cfg = C.mp, C.utils, C.st, C.T, C.cfg
@@ -77,6 +78,7 @@ local function render()
         for _, rr in ipairs(st.recent or {}) do
             if type(rr) == "table" and rr.path and #recent < 6 then recent[#recent + 1] = rr end
         end
+        st.idle_recent = recent
         local rw, rh, rg = 620 * sc, 50 * sc, 8 * sc
         local block_h = 150 * sc + (#recent > 0 and (40 * sc + #recent * (rh + rg)) or 0)
         local y0 = math.max(cfg.TOPBAR_H * sc + 30 * sc, (g.h - block_h) / 2)
@@ -113,6 +115,17 @@ local function render()
         end
         PL.want = nil
         PL.thumb_sync()
+        if C.UP.state == "available" and C.UP.latest then
+            local utxt = "Update available: " .. C.UP.latest.tag .. "  -  click to install"
+            local uw, uh = #utxt * 8.4 * sc + 34 * sc, 34 * sc
+            local ur = { x = (g.w - uw) / 2, y = g.h - uh - 20 * sc, w = uw, h = uh }
+            local uhv = st.hover == "f:update"
+            D.shape(D.path_rrect(ur.x, ur.y, ur.w, ur.h, ur.h / 2), T.bg, uhv and 0x08 or 0x24,
+                    { w = 1.4 * sc, color = T.accent, alpha = uhv and 0 or 70 })
+            D.text(ur.x + ur.w / 2, ur.y + ur.h / 2, utxt, 14 * sc, T.accent, 5, 0, true)
+            fbutton("f:update", ur, function() C.S.open("about") end)
+            card(ur)
+        end
         if st.layer then P.draw_layer(g, {}) end
         if st.toast and now < st.toast.t1 then
             local note = st.toast.text
@@ -1372,10 +1385,13 @@ mp.add_forced_key_binding("mbtn_right", "pill-menu", function()
     local fh = st.mouse_in and D.fhit_at(st.mouse_x, st.mouse_y)
     local row = fh and tonumber(fh.id:match("^f:pl(%d+)$"))
     if row then PL.row_menu(row) return end
+    local rec = fh and tonumber(fh.id:match("^f:recent(%d+)$"))
+    if rec and st.idle_recent and st.idle_recent[rec] then P.recent_menu(st.idle_recent[rec]) return end
     P.open_list("menu")
 end)
 
 KB.apply()
+C.UP.startup_check()
 mp.add_periodic_timer(1, F.progress_tick)
 mp.register_event("shutdown", function()
     F.record_progress()

@@ -226,6 +226,47 @@ function P.open_list(kind, anchor)
         if #items == 0 then
             items[1] = { label = "No audio tracks", active = false, run = function() end }
         end
+        items[#items + 1] = { label = "Output device...", active = false,
+            run = function() P.open_list("audiodev", anchor) end }
+    elseif kind == "audiodev" then
+        title = "Audio output device"
+        local cur = mp.get_property("audio-device") or "auto"
+        for _, d in ipairs(mp.get_property_native("audio-device-list") or {}) do
+            local name = d.name or ""
+            local desc = (d.description and d.description ~= "") and d.description or name
+            items[#items + 1] = {
+                label = C.trunc(desc, 48),
+                active = (cur == name),
+                run = function()
+                    mp.set_property("audio-device", name)
+                    C.toast("Audio: " .. C.trunc(desc, 34), 1.6)
+                end,
+            }
+        end
+        if #items == 0 then
+            items[1] = { label = "No audio devices found", active = false, run = function() end }
+        end
+    elseif kind == "chapters" then
+        title = "Chapters"
+        local pos = mp.get_property_number("time-pos") or 0
+        local cur_idx = nil
+        for i, c in ipairs(st.chapters or {}) do
+            if (c.time or 0) <= pos + 0.5 then cur_idx = i end
+        end
+        for i, c in ipairs(st.chapters or {}) do
+            local lbl = C.fmt_time(c.time or 0) .. "   " .. C.trunc((c.title and c.title ~= "") and c.title or ("Chapter " .. i), 38)
+            items[#items + 1] = {
+                label = lbl,
+                active = (i == cur_idx),
+                run = function()
+                    st.quiet_seek_until = mp.get_time() + 1.5
+                    mp.commandv("seek", tostring(c.time or 0), "absolute+exact")
+                end,
+            }
+        end
+        if #items == 0 then
+            items[1] = { label = "No chapters in this video", active = false, run = function() end }
+        end
     elseif kind == "speed" then
         title = "Speed"
         local cur = mp.get_property_number("speed") or 1
@@ -242,8 +283,10 @@ function P.open_list(kind, anchor)
         add("Open file...", F.open_file_dialog)
         if not idle then
             add("Audio track", function() P.open_list("audio", "audio") end)
+            add("Audio device", function() P.open_list("audiodev", "audio") end)
             add("Subtitles", function() P.open_list("sub", "sub") end)
             add("Second subtitle", function() P.open_list("sub2", "sub") end)
+            add("Chapters", function() P.open_list("chapters", "more") end)
             add("Speed", function() P.open_list("speed", "speed") end)
             add("Sleep timer  (" .. F.sleep_status() .. ")", function() P.open_list("sleep", "more") end)
             add("Add bookmark", F.add_bookmark)
@@ -327,6 +370,32 @@ function P.open_list(kind, anchor)
     end
 
     P.set_layer({ kind = "list", sub = kind, anchor = anchor, items = items, title = title, scroll = scroll, max_vis = 12 })
+end
+
+function P.recent_menu(rr)
+    if not rr or not rr.path then return end
+    local items = {
+        { label = "Play from start", run = function()
+            st.resume = { path = rr.path, pos = 0 }
+            mp.commandv("loadfile", rr.path, "replace")
+        end },
+        { label = "Open folder", run = function() F.open_folder(rr.path) end },
+        { label = "Remove from history", run = function()
+            local k = (rr.path:lower():gsub("/", "\\"))
+            for i = #st.recent, 1, -1 do
+                if type(st.recent[i]) == "table" and ((st.recent[i].path or ""):lower():gsub("/", "\\")) == k then
+                    table.remove(st.recent, i)
+                end
+            end
+            st.seen[k] = nil
+            C.save_state()
+            C.toast("Removed from history", 1.3)
+        end },
+    }
+    P.set_layer({
+        kind = "list", sub = "recrow", items = items, title = C.trunc(rr.title or "?", 34),
+        scroll = 0, max_vis = 6, at = st.menu_at,
+    })
 end
 
 function P.toggle_tools()

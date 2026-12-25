@@ -11,6 +11,7 @@ local C = {
     PL = { W = 380, ANIM = 0.18, ROW = 40 },   -- playlist.lua
     P = {},   -- panels.lua
     S = {},   -- settings.lua
+    UP = {},  -- updater.lua
     ED = {},  -- inline numeric editor (panels.lua)
     KB = {},  -- shortcuts.lua
 }
@@ -19,6 +20,7 @@ local C = {
 -- Settings (safe to tweak)
 ------------------------------------------------------------------
 local cfg = {
+    VERSION     = "v1.2",
     WIDTH_FRAC  = 0.55,     -- pill width as a fraction of window width
     HIDE_AFTER  = 3.0,      -- seconds of mouse inactivity before hiding
     FADE_TIME   = 0.22,
@@ -106,9 +108,10 @@ local st = {
     cmp_active = false, cmp_stay = false, cmp_snap = nil, cmp_last_tap = -10, cmp_skip_up = false,
     series = {}, mem_ready = false, mem_timer = nil,
     hover_prev = nil, hover_t = 0, skip_info = nil,
-    subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false },
+    subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false, font = "Default" },
     seen = {},                            -- per-file progress for the playlist marks (path -> p, d, done, t)
     recent = {}, autonext = true, cur_file = nil, resume = nil, prog_n = 0,
+    update_freq = "daily", update_checked_at = 0, launch_count = 0,
     up_cancel = false, up_fired = false, up_a = 0, next_ep = nil, next_ep_ready = false,
     up_rect = nil, up_play_r = nil, up_cancel_r = nil,
     thumb_info = nil, thumb_shown = false, thumb_key = nil, thumb_frame = false,
@@ -281,6 +284,12 @@ function C.load_state()
         if type(t.subs) == "table" then
             for k, v in pairs(t.subs) do st.subs[k] = v end
         end
+        if t.update_freq == "off" or t.update_freq == "daily" or t.update_freq == "weekly"
+           or t.update_freq == "5" or t.update_freq == "10" then
+            st.update_freq = t.update_freq
+        end
+        if type(t.update_checked_at) == "number" then st.update_checked_at = t.update_checked_at end
+        if type(t.launch_count) == "number" then st.launch_count = t.launch_count end
     end
 end
 
@@ -293,6 +302,8 @@ function C.save_state()
         recent = st.recent, autonext = st.autonext, subs = st.subs,
         bm = st.bm, perf = st.perf, lightscrub = st.lightscrub,
         ui = st.ui, win = st.win, keys = st.keys, seen = st.seen,
+        update_freq = st.update_freq, update_checked_at = st.update_checked_at,
+        launch_count = st.launch_count,
     })
     if not payload then return end
     local tmp = STATE_FILE .. ".tmp"

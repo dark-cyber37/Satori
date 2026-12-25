@@ -2,6 +2,7 @@
 # Run through Install.bat. Installs mpv if it is missing (winget), then the config.
 param(
     [switch]$Elevated,
+    [switch]$Quiet,
     [string]$TargetCfg,
     [string]$DesktopDir,
     [string]$ProgramsDir
@@ -40,10 +41,12 @@ Write-Host ''
 Say 'Satori - installer' 'Cyan'
 Write-Host ''
 
-# ---------- mpv must be closed ----------
-while (Get-Process mpv -ErrorAction SilentlyContinue) {
-    Say 'mpv is open. Close every mpv window, then press Enter (or type S and Enter to continue anyway).' 'Yellow'
-    if ((Read-Host '  ') -match '^[sS]') { break }
+# ---------- mpv must be closed (skipped in -Quiet in-app updates) ----------
+if (-not $Quiet) {
+    while (Get-Process mpv -ErrorAction SilentlyContinue) {
+        Say 'mpv is open. Close every mpv window, then press Enter (or type S and Enter to continue anyway).' 'Yellow'
+        if ((Read-Host '  ') -match '^[sS]') { break }
+    }
 }
 
 # ---------- 1. mpv ----------
@@ -108,13 +111,15 @@ if (-not (Test-Writable $cfg)) {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
     if (-not $admin) {
         Say 'That folder needs administrator rights - asking Windows for permission...' 'Yellow'
-        Start-Process powershell -Verb RunAs -ArgumentList @(
+        $argList = @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-File', "`"$PSCommandPath`"", '-Elevated',
             '-TargetCfg', "`"$cfg`"",
             '-DesktopDir', "`"$desktop`"",
             '-ProgramsDir', "`"$programs`""
         )
+        if ($Quiet) { $argList += '-Quiet' }
+        Start-Process powershell -Verb RunAs -ArgumentList $argList
         exit 0
     }
     Say "Cannot write to $cfg" 'Red'
@@ -173,4 +178,4 @@ Say 'Done! Open mpv and drop a video on it.' 'Cyan'
 Say 'Tip: right-click for the menu, press ? for all shortcuts.' 'Cyan'
 Say 'To open videos with mpv by default: right-click a video > Open with > Choose another app > mpv.' 'Gray'
 Write-Host ''
-if ($Elevated) { Read-Host '  Press Enter to close' | Out-Null }
+if ($Elevated -and -not $Quiet) { Read-Host '  Press Enter to close' | Out-Null }
