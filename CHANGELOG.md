@@ -2,6 +2,26 @@
 
 All notable changes to Satori. Versions follow the GitHub release tags.
 
+## v1.2.2 (2026-12-26)
+
+- **UI/UX bug fixes:**
+  - Fixed Resume and post-update Restart cards overlapping Quick Tools and routing clicks
+    to hidden tiles underneath; cards now shift cleanly to top-center when a popup is open
+    and take click priority
+  - Fixed Settings > Shortcuts hint text colliding with the Close (`×`) button
+  - Fixed Settings > About confirm-reset `Cancel` and `Yes, reset all` button overlap
+  - Fixed Settings > Subtitles `Verdana` font chip overflowing the right pane
+  - Typing a non-zero volume while muted now automatically unmutes
+- **UI/UX polish & affordances:**
+  - Added an active accent indicator dot on `...` when Sleep timer, Night mode, or A-B loop is on
+  - Made the top-left Mode badge (`ANIME | Upscale ON`) clickable to toggle Anime / Live mode
+  - Styled `Settings...` in Quick Tools as a proper button and added section dividers to
+    the right-click menu, Audio popup, and Bookmarks popup
+  - Added a proportional scrollbar thumb and header icon tooltips to the Playlist drawer
+  - Added a secondary `Settings` button and right-click hint to the Start Screen
+  - Added keycap badges to `?` shortcut help, drag grip + double-click re-center on Settings,
+    higher-contrast OFF toggle switches, and `text_width`-based top bar title truncation
+
 ## v1.2.1 (2026-12-26)
 
 - **Post-update restart prompt:**
