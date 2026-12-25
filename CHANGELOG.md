@@ -2,6 +2,36 @@
 
 All notable changes to Satori. Versions follow the GitHub release tags.
 
+## v1.1.1 (2026-12-25)
+
+- Playlist reliability:
+  - Duration probing and hover thumbnails now use the running mpv executable, so they
+    work even when mpv is not on `PATH`
+  - Hover thumbnails are stored in a bounded `satori-thumbs` cache folder (auto-pruned
+    and removed on uninstall) instead of accumulating indefinitely
+  - Fixed drag-and-drop placement when dragging across collapsed season headers
+  - Background duration probing pauses while the playlist drawer is hidden
+- Stability & performance:
+  - Atomic state saving (`.tmp` + `.bak` recovery) prevents `pill-osc-state.json`
+    corruption on crashes or force-close
+  - Reduced background polling when controls are hidden or idle
+  - Restores light-scrub shaders and clears drags if the window loses focus
+  - Open-file dialog now opens in front of Always-on-top and fullscreen windows
+- Controls & filters:
+  - Shortcut help (`?`) is now generated dynamically, includes `l` and `<` / `>`, and
+    reflects custom rebindings; `Tab` and `` ` `` are protected from accidental overwrite
+  - Denoise and Night mode use labeled filters so other user video/audio filters are
+    kept intact
+  - Anime auto-detection now matches folder names only (so filenames or unrelated
+    usernames don't trigger Anime mode)
+  - Upscale status (`F4`) matches the shaders' 1.3x threshold on both dimensions
+- Installer & licenses:
+  - `install.ps1` checks `winget` exit codes, backs up `shaders/`, and preserves the
+    invoking user's config and shortcut paths across UAC elevation
+  - `uninstall.ps1` only elevates on permission errors, cleans thumbnail cache files,
+    and leaves unrelated `mpv.lnk` shortcuts alone
+  - Added full `LGPL-3.0.txt` and `GPL-3.0.txt` license texts for bundled shaders
+
 ## v1.1 (2026-12-19)
 
 - Playlist drawer: press `l`, the new list button in the pill, Tools > Playlist or

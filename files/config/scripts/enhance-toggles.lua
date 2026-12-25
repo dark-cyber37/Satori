@@ -28,8 +28,9 @@ local function state(b)
 end
 
 local function is_anime_path()
-    local p = (mp.get_property("path") or ""):lower()
-    return p:find("anime", 1, true) or p:find("animation", 1, true) or p:find("cartoon", 1, true)
+    local d = ((mp.get_property("path") or ""):lower():match("^(.*[/\\])") or "")
+    return (d:find("%f[%a]anime%f[%A]") or d:find("%f[%a]animation%f[%A]")
+        or d:find("%f[%a]cartoon%f[%A]") or d:find("%f[%a]cartoons%f[%A]")) ~= nil
 end
 
 -- ----- state readers (read the real player state, not a guess) -----

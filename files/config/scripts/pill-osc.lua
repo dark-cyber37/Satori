@@ -476,8 +476,9 @@ local function neural_kind()
 end
 
 local function is_anime_path()
-    local p = (mp.get_property("path") or ""):lower()
-    return p:find("anime", 1, true) or p:find("animation", 1, true) or p:find("cartoon", 1, true)
+    local d = ((mp.get_property("path") or ""):lower():match("^(.*[/\\])") or "")
+    return (d:find("%f[%a]anime%f[%A]") or d:find("%f[%a]animation%f[%A]")
+        or d:find("%f[%a]cartoon%f[%A]") or d:find("%f[%a]cartoons%f[%A]")) ~= nil
 end
 
 local function current_mode()
@@ -736,7 +737,7 @@ end
 -- Open dialog, sleep timer, bookmarks, quality, interface, window
 ------------------------------------------------------------------
 local function open_file_dialog()
-    local ps = [[Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Open video'; $d.Filter = 'Videos|*.mkv;*.mp4;*.avi;*.webm;*.mov;*.m4v;*.ts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg|All files|*.*'; if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }]]
+    local ps = [[Add-Type -AssemblyName System.Windows.Forms; [Console]::OutputEncoding = [Text.Encoding]::UTF8; $f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.Location = New-Object System.Drawing.Point(-32000,-32000); $f.ShowInTaskbar = $false; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Open video'; $d.Filter = 'Videos|*.mkv;*.mp4;*.avi;*.webm;*.mov;*.m4v;*.ts;*.m2ts;*.wmv;*.flv;*.mpg;*.mpeg|All files|*.*'; if ($d.ShowDialog($f) -eq 'OK') { Write-Output $d.FileName }; $f.Dispose()]]
     mp.command_native_async({ name = "subprocess", args = { "powershell", "-NoProfile", "-STA", "-Command", ps },
                               capture_stdout = true, playback_only = false },
         function(ok, res)
