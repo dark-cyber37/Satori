@@ -85,15 +85,23 @@ local function render()
         local cxm = g.w / 2
         D.text(cxm, y0 + 20 * sc, "Drop a video here", 30 * sc, T.text, 5, 0, true)
         D.text(cxm, y0 + 58 * sc, "or right-click for the menu", 16 * sc, T.dim, 5)
-        local ob = { x = cxm - 90 * sc, y = y0 + 84 * sc, w = 180 * sc, h = 44 * sc }
+        local ob = { x = cxm - 166 * sc, y = y0 + 84 * sc, w = 176 * sc, h = 44 * sc }
         local oh = st.hover == "f:open"
         D.shape(D.path_rrect(ob.x, ob.y, ob.w, ob.h, ob.h / 2), T.accent, oh and 0 or 40)
-        D.text(cxm, ob.y + ob.h / 2, "Open file...", 18 * sc, T.bg, 5, 0, true)
+        D.text(ob.x + ob.w / 2, ob.y + ob.h / 2, "Open file...", 18 * sc, T.bg, 5, 0, true)
         fbutton("f:open", ob, F.open_file_dialog)
         card(ob)
+        local sb = { x = cxm + 22 * sc, y = y0 + 84 * sc, w = 144 * sc, h = 44 * sc }
+        local shv = st.hover == "f:settings"
+        D.shape(D.path_rrect(sb.x, sb.y, sb.w, sb.h, sb.h / 2), T.bg, shv and 0x08 or cfg.BG_ALPHA,
+                { w = 1.4 * sc, color = shv and T.accent or T.line, alpha = shv and 0 or 120 })
+        D.text(sb.x + sb.w / 2, sb.y + sb.h / 2, "Settings", 17 * sc, shv and T.accent or T.text, 5, 0, true)
+        fbutton("f:settings", sb, function() C.S.open() end)
+        card(sb)
         if #recent > 0 then
             local ly = y0 + 150 * sc
             D.text(cxm - rw / 2, ly + 12 * sc, "Continue watching", 15 * sc, T.dim, 4, 0, true)
+            D.text(cxm + rw / 2, ly + 12 * sc, "right-click a card for options", 13 * sc, T.dim, 6)
             for i, rr in ipairs(recent) do
                 local r = { x = cxm - rw / 2, y = ly + 34 * sc + (i - 1) * (rh + rg), w = rw, h = rh }
                 local id = "f:recent" .. i
@@ -288,8 +296,20 @@ local function render()
             local bw2 = #label * 9.6 * sc + 26 * sc
             local by0 = st.top_rect.y + st.top_rect.h + 12 * sc
             local bx0 = st.pl_edge and math.max(18 * sc, st.pl_edge + 14 * sc) or 18 * sc
-            D.shape(D.path_rrect(bx0, by0, bw2, 28 * sc, 14 * sc), T.bg, cfg.BG_ALPHA, D.outline_style(sc))
-            D.text(bx0 + bw2 / 2, by0 + 14 * sc, label, 14 * sc, nk and T.accent or T.dim, 5, 0, true)
+            local br = { x = bx0, y = by0, w = bw2, h = 28 * sc }
+            local bhv = st.hover == "f:mode_badge"
+            D.shape(D.path_rrect(bx0, by0, bw2, 28 * sc, 14 * sc), T.bg, bhv and 0x10 or cfg.BG_ALPHA,
+                    bhv and { w = 1.4 * sc, color = T.accent, alpha = 30 } or D.outline_style(sc))
+            D.text(bx0 + bw2 / 2, by0 + 14 * sc, label, 14 * sc, (bhv or nk) and T.accent or T.dim, 5, 0, true)
+            if st.fade > 0.5 then
+                st.fcards_new[#st.fcards_new + 1] = br
+                st.fhits_new[#st.fhits_new + 1] = {
+                    id = "f:mode_badge", r = br,
+                    run = function()
+                        mp.commandv("script-message", (F.current_mode() == "anime") and "enhance-live" or "enhance-anime")
+                    end,
+                }
+            end
         end
 
         -- pill background
@@ -400,6 +420,10 @@ local function render()
             local r = E.more
             local c = (hot("more") or (st.layer and st.layer.kind ~= "list")) and T.accent or T.text
             for i = -1, 1 do D.shape(D.path_circle(r.cx + i * 7 * sc, y, 2.3 * sc), c, 0) end
+            local ab_a = F.ab_state()
+            if st.sleep ~= nil or st.night ~= "off" or ab_a ~= nil then
+                D.shape(D.path_circle(r.cx + 11 * sc, y - 10 * sc, 2.5 * sc), T.accent, 0)
+            end
         end
 
         hl("list")
@@ -506,7 +530,7 @@ local function render()
                and not st.layer and st.fade > 0.9 and st.drag ~= "seek" then
                 local iw, ih = tonumber(ti.width), tonumber(ti.height) or 0
                 local bx = math.floor(C.clamp(st.mouse_x - iw / 2, 8 * sc, g.w - iw - 8 * sc))
-                local by = math.floor(ty - th / 2 - 10 * sc - ih)
+                local by = math.floor(math.max((cfg.TOPBAR_H + 8) * sc, ty - th / 2 - 10 * sc - ih))
                 D.shape(D.path_rrect(bx - 4 * sc, by - 4 * sc, iw + 8 * sc, ih + 8 * sc, 10 * sc), T.bg, 0x10,
                         D.outline_style(sc))
                 local key = string.format("%.1f|%d|%d", ht, bx, by)
@@ -551,6 +575,19 @@ local function render()
                 local ty = r.y + r.h + 22 * sc
                 D.shape(D.path_rrect(tx - tw / 2, ty - th / 2, tw, th, 10 * sc), T.bg, 20, D.outline_style(sc))
                 D.text(tx, ty, tip, 15 * sc, T.text, 5)
+            end
+        end
+
+        if st.hover and st.hover:sub(1, 2) == "f:" and not st.layer and st.drag == nil and (now - st.hover_t) > 0.5 then
+            local tip = D.tip_text(st.hover)
+            if tip and fh and fh.r then
+                local r = fh.r
+                local tw = #tip * 8.4 * sc + 26 * sc
+                local th = 26 * sc
+                local tx = C.clamp(r.x + r.w / 2, tw / 2 + 8 * sc, g.w - tw / 2 - 8 * sc)
+                local ty = r.y + r.h + 18 * sc
+                D.shape(D.path_rrect(tx - tw / 2, ty - th / 2, tw, th, 9 * sc), T.bg, 20, D.outline_style(sc))
+                D.text(tx, ty, tip, 14 * sc, T.text, 5)
             end
         end
 
@@ -1016,6 +1053,14 @@ local function on_down()
         if D.over_layer() then
             if st.layer.kind == "settings" and st.layer.rect then
                 local r = st.layer.rect
+                local now = mp.get_time()
+                if y <= r.y + 58 * (st.geo and st.geo.sc or 1) and now - (st.settings_click or -10) < 0.35 then
+                    st.settings_click = -10
+                    st.layer.pos = nil
+                    st.swallow = true
+                    return
+                end
+                st.settings_click = now
                 st.drag = "settings"
                 st.drag_ox = x - r.x
                 st.drag_oy = y - r.y

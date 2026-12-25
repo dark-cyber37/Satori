@@ -123,6 +123,8 @@ function S.draw(g, L)
     L.rect = { x = x, y = y, w = w2, h = h2 }
 
     D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x14, D.outline_style(sc))
+    -- subtle top drag grip
+    D.shape(D.path_rrect(x + w2 / 2 - 18 * sc, y + 7 * sc, 36 * sc, 3.5 * sc, 2 * sc), T.line, 110)
 
     -- left sidebar
     local sw = 196 * sc
@@ -216,9 +218,13 @@ function S.draw(g, L)
         end
         local tw, th = 44 * sc, 24 * sc
         local tx, ty = px + pw - tw, cy + (rh - th) / 2
-        D.shape(D.path_rrect(tx, ty, tw, th, th / 2), T.accent, on and 40 or 210)
-        local kx = on and (tx + tw - th / 2) or (tx + th / 2)
-        D.shape(D.path_circle(kx, ty + th / 2, 8.5 * sc), on and T.bg or T.text, 0)
+        if on then
+            D.shape(D.path_rrect(tx, ty, tw, th, th / 2), T.accent, 35)
+            D.shape(D.path_circle(tx + tw - th / 2, ty + th / 2, 8.5 * sc), T.bg, 0)
+        else
+            D.shape(D.path_rrect(tx, ty, tw, th, th / 2), T.bg, 0x10, { w = 1.2 * sc, color = T.line, alpha = 90 })
+            D.shape(D.path_circle(tx + th / 2, ty + th / 2, 8.0 * sc), T.dim, 0)
+        end
         cy = cy + rh + 4 * sc
     end
 
@@ -228,7 +234,7 @@ function S.draw(g, L)
         D.text(px, ry, label, 16 * sc, T.text, 4)
         local cx = px + (cx_off or 165 * sc)
         for _, c in ipairs(opts) do
-            local cw = (#c[1] * 9 + 34) * sc
+            local cw = (#c[1] * 8.6 + 26) * sc
             local r = { x = cx, y = ry - 15 * sc, w = cw, h = 30 * sc,
                         kind = "button", run = c[3], close = false, id = "schip:" .. label .. ":" .. c[1] }
             addhit(r)
@@ -375,7 +381,7 @@ function S.draw(g, L)
             { "Trebuchet", sf == "Trebuchet", function() setsub("font", "Trebuchet") end },
             { "Arial",     sf == "Arial",     function() setsub("font", "Arial") end },
             { "Verdana",   sf == "Verdana",   function() setsub("font", "Verdana") end },
-        })
+        }, 135 * sc)
         chips_row("Color", {
             { "White",  s.color == "White",  function() setsub("color", "White") end },
             { "Yellow", s.color == "Yellow", function() setsub("color", "Yellow") end },
@@ -446,7 +452,7 @@ function S.draw(g, L)
         end, "st:ui-reset")
 
     elseif L.tab == "shortcuts" then
-        D.text(px + pw, y + 34 * sc,
+        D.text(px + pw - 36 * sc, y + 34 * sc,
                st.capture and "Esc cancels" or "click an action to change its key  |  wheel to scroll",
                13 * sc, T.dim, 6)
         local row_h = 31 * sc
@@ -580,10 +586,12 @@ function S.draw(g, L)
 
         section("Reset")
         if st.confirm_reset then
+            local confirm_lbl = "Yes, reset all"
+            local confirm_w = math.max(120 * sc, #confirm_lbl * 9 * sc + 32 * sc)
             action_row("Confirm reset all settings?",
                 "Resets theme, UI, subtitles, picture, quality, and shortcuts (keeps watch history)",
-                "Yes, reset all", S.reset_all_settings, "st:reset-confirm", true)
-            btn({ x = px + pw - 246 * sc, y = cy - 49 * sc, w = 96 * sc, h = 34 * sc }, "Cancel", 14 * sc,
+                confirm_lbl, S.reset_all_settings, "st:reset-confirm", true)
+            btn({ x = px + pw - confirm_w - 106 * sc, y = cy - 49 * sc, w = 96 * sc, h = 34 * sc }, "Cancel", 14 * sc,
                 function() st.confirm_reset = nil end, "st:reset-cancel")
         else
             action_row("Reset all settings",

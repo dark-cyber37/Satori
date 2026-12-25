@@ -28,6 +28,9 @@ function ED.apply(v)
     if not e then return end
     local val = ED.round_to(C.clamp(v, e.o.min, e.o.max), e.o.dec)
     if e.o.set then e.o.set(val) else mp.set_property_number(e.prop, val) end
+    if e.prop == "volume" and val > 0 and mp.get_property_bool("mute") then
+        mp.set_property_bool("mute", false)
+    end
 end
 
 function ED.finish(rebind_esc)
@@ -226,6 +229,7 @@ function P.open_list(kind, anchor)
         if #items == 0 then
             items[1] = { label = "No audio tracks", active = false, run = function() end }
         end
+        items[#items + 1] = { sep = true }
         items[#items + 1] = { label = "Output device...", active = false,
             run = function() P.open_list("audiodev", anchor) end }
     elseif kind == "audiodev" then
@@ -277,27 +281,32 @@ function P.open_list(kind, anchor)
     elseif kind == "menu" then
         local idle = mp.get_property_bool("idle-active")
         local function add(label, run, active) items[#items + 1] = { label = label, run = run, active = active } end
+        local function sep() items[#items + 1] = { sep = true } end
         if not idle then
             add(mp.get_property_bool("pause") and "Play" or "Pause", function() mp.commandv("cycle", "pause") end)
         end
         add("Open file...", F.open_file_dialog)
         if not idle then
+            sep()
             add("Audio track", function() P.open_list("audio", "audio") end)
             add("Audio device", function() P.open_list("audiodev", "audio") end)
             add("Subtitles", function() P.open_list("sub", "sub") end)
             add("Second subtitle", function() P.open_list("sub2", "sub") end)
             add("Chapters", function() P.open_list("chapters", "more") end)
             add("Speed", function() P.open_list("speed", "speed") end)
+            sep()
+            add("Playlist", function() PL.toggle() end, st.pl ~= nil and not st.pl.closing)
             add("Sleep timer  (" .. F.sleep_status() .. ")", function() P.open_list("sleep", "more") end)
             add("Add bookmark", F.add_bookmark)
             add("Bookmarks", function() P.open_list("bookmarks", "more") end)
-            add("Playlist", function() PL.toggle() end, st.pl ~= nil and not st.pl.closing)
             add("Screenshot", function() mp.commandv("screenshot"); C.toast("Screenshot saved", 1.5) end)
-            add("Tools", function() P.set_layer({ kind = "tools", anchor = "more" }) end)
+            add("Quick tools", function() P.set_layer({ kind = "tools", anchor = "more" }) end)
         end
+        sep()
         add("Continue watching", function() P.open_list("recent", "more") end)
         add("Settings...", function() C.S.open() end)
         add("Keyboard shortcuts", function() P.set_layer({ kind = "help" }) end)
+        sep()
         add("Always on top", function()
             local on = not mp.get_property_bool("ontop")
             mp.set_property_bool("ontop", on)
@@ -306,7 +315,7 @@ function P.open_list(kind, anchor)
         add(mp.get_property_bool("fullscreen") and "Exit fullscreen" or "Fullscreen",
             function() mp.commandv("cycle", "fullscreen") end)
         add("Close", function() mp.commandv("quit") end)
-        P.set_layer({ kind = "list", sub = kind, items = items, title = nil, scroll = 0, max_vis = 20, at = st.menu_at })
+        P.set_layer({ kind = "list", sub = kind, items = items, title = nil, scroll = 0, max_vis = 24, at = st.menu_at })
         return
     elseif kind == "sub2" then
         title = "Second subtitle (top)"
@@ -341,6 +350,7 @@ function P.open_list(kind, anchor)
         if #list == 0 then
             items[1] = { label = "No bookmarks yet (press B)", active = false, run = function() end }
         else
+            items[#items + 1] = { sep = true }
             items[#items + 1] = { label = "Clear all bookmarks", active = false, run = function()
                 st.bm[k] = nil
                 C.save_state()
@@ -507,13 +517,19 @@ draw_layer_inner = function(g, E)
         local n_all = #L.items
         local vis = math.min(n_all, L.max_vis or 12)
         L.scroll = C.clamp(math.floor(L.scroll or 0), 0, math.max(0, n_all - vis))
-        local item_h, padv = 34 * sc, 8 * sc
+        local item_h, sep_h, padv = 34 * sc, 10 * sc, 8 * sc
         local title_h = L.title and 32 * sc or 0
         local maxc = 10
-        for i = 1, n_all do maxc = math.max(maxc, #L.items[i].label) end
+        for i = 1, n_all do
+            if L.items[i].label then maxc = math.max(maxc, #L.items[i].label) end
+        end
         maxc = math.min(maxc, 52)
         local w2 = maxc * 9.4 * sc + 64 * sc
-        local h2 = vis * item_h + 2 * padv + title_h
+        local list_h = 0
+        for i = 1, vis do
+            list_h = list_h + (L.items[L.scroll + i].sep and sep_h or item_h)
+        end
+        local h2 = list_h + 2 * padv + title_h
         local ax = anchor and anchor.cx or (g.px + g.pw / 2)
         local x = C.clamp(ax - w2 / 2, g.px, math.max(g.px, g.px + g.pw - w2))
         local y = math.max(10 * sc, g.py - 12 * sc - h2)
@@ -526,15 +542,21 @@ draw_layer_inner = function(g, E)
         if L.title then
             title(x + 22 * sc + bk, y + padv + 14 * sc, L.title, 15 * sc)
         end
-        local y0 = y + padv + title_h
+        local cy_l = y + padv + title_h
         for i = 1, vis do
             local it = L.items[L.scroll + i]
-            local r = { x = x + 6 * sc, y = y0 + (i - 1) * item_h, w = w2 - 12 * sc, h = item_h,
-                        kind = "button", run = it.run, close = true, id = "item" .. (L.scroll + i) }
-            addhit(r)
-            if hov(r) then D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 9 * sc), T.accent, 225) end
-            if it.active then D.shape(D.path_circle(x + 24 * sc, r.y + item_h / 2, 4 * sc), T.accent, 0) end
-            D.text(x + 40 * sc, r.y + item_h / 2, it.label, 19 * sc, it.active and T.accent or T.text, 4)
+            if it.sep then
+                D.shape(D.path_rect(x + 16 * sc, cy_l + sep_h / 2, w2 - 32 * sc, 1 * sc), T.line, 165)
+                cy_l = cy_l + sep_h
+            else
+                local r = { x = x + 6 * sc, y = cy_l, w = w2 - 12 * sc, h = item_h,
+                            kind = "button", run = it.run, close = true, id = "item" .. (L.scroll + i) }
+                addhit(r)
+                if hov(r) then D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 9 * sc), T.accent, 225) end
+                if it.active then D.shape(D.path_circle(x + 24 * sc, r.y + item_h / 2, 4 * sc), T.accent, 0) end
+                D.text(x + 40 * sc, r.y + item_h / 2, it.label, 19 * sc, it.active and T.accent or T.text, 4)
+                cy_l = cy_l + item_h
+            end
         end
         if L.scroll > 0 then
             local cx2 = x + w2 - 22 * sc
@@ -559,8 +581,15 @@ draw_layer_inner = function(g, E)
         L.rect = { x = x, y = y, w = w2, h = h2 }
         D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x28, D.outline_style(sc))
         title(x + marg + 4 * sc + bk, y + marg + 12 * sc, "Quick tools", 16 * sc)
-        button({ x = x + w2 - marg - 116 * sc, y = y + marg - 2 * sc, w = 116 * sc, h = 28 * sc },
-               "Settings...", 14 * sc, function() C.S.open() end, false, "tools-settings")
+        do
+            local sr = { x = x + w2 - marg - 116 * sc, y = y + marg - 2 * sc, w = 116 * sc, h = 28 * sc,
+                         kind = "button", run = function() C.S.open() end, close = false, id = "tools-settings" }
+            addhit(sr)
+            local hs = hov(sr)
+            D.shape(D.path_rrect(sr.x, sr.y, sr.w, sr.h, 9 * sc), T.accent, hs and 205 or 234,
+                    { w = 1 * sc, color = hs and T.accent or T.line, alpha = hs and 40 or 140 })
+            D.text(sr.x + sr.w / 2, sr.y + sr.h / 2, "Settings...", 14 * sc, hs and T.accent or T.text, 5, 0, true)
+        end
         local cy = y + marg + title_h
         for i, t in ipairs(tiles) do
             local c = (i - 1) % cols
@@ -643,7 +672,10 @@ draw_layer_inner = function(g, E)
             local r = (i <= per) and (i - 1) or (i - 1 - per)
             local kx = x + pad + c * colw
             local ky = y + pad + 40 * sc + r * row_h + row_h / 2
-            D.text(kx, ky, kv[1], 14 * sc, T.accent, 4, 0, true)
+            local kw = math.min(138 * sc, math.max(30 * sc, #kv[1] * 8.4 * sc + 16 * sc))
+            D.shape(D.path_rrect(kx, ky - 10 * sc, kw, 20 * sc, 5 * sc), T.accent, 232,
+                    { w = 1 * sc, color = T.line, alpha = 140 })
+            D.text(kx + kw / 2, ky, kv[1], 13 * sc, T.accent, 5, 0, true)
             D.text(kx + 150 * sc, ky, kv[2], 14 * sc, T.text, 4)
         end
     end

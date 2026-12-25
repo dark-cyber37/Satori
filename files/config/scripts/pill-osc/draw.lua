@@ -231,9 +231,13 @@ function D.layout(g)
     -- ---- center group: playback, centred in the free space between the groups ----
     local bsz, step = 38 * sc, 52 * sc
     local ids = { "prev", "back", "play", "fwd", "next" }
-    local free0, free1 = left_end + GROUP_GAP, right_start - GROUP_GAP
+    local gap_c = GROUP_GAP
     local cw = (#ids - 1) * step + bsz
-    if free1 - free0 < cw then                     -- too tight: drop -10 / +10 first
+    if (right_start - left_end) - 2 * gap_c < cw then
+        gap_c = 16 * sc                            -- compact gap on narrow windows first
+    end
+    local free0, free1 = left_end + gap_c, right_start - gap_c
+    if free1 - free0 < cw then                     -- still tight: drop -10 / +10
         ids = { "prev", "play", "next" }
         cw = (#ids - 1) * step + bsz
     end
@@ -261,8 +265,10 @@ end
 local TIP_TEXT = {
     tb_close = "Close", tb_min = "Minimize", tb_pin = "Always on top", volnum = "Click to type the volume",
     prev = "Previous episode", next = "Next episode", back = "Back 10 seconds", fwd = "Forward 10 seconds",
-    more = "Tools", list = "Playlist", speed = "Playback speed", audio = "Audio tracks", sub = "Subtitles",
+    more = "Quick tools", list = "Playlist", speed = "Playback speed", audio = "Audio tracks & device", sub = "Subtitles",
     time = "Click: elapsed / time left", vol = "Volume (wheel to adjust)",
+    ["f:pl_shuffle"] = "Shuffle queue", ["f:pl_close"] = "Close playlist",
+    ["f:mode_badge"] = "Click to switch Anime / Live mode",
 }
 
 function D.tip_text(id)
@@ -271,6 +277,10 @@ function D.tip_text(id)
     if id == "play" then return mp.get_property_bool("pause") and "Play" or "Pause" end
     if id == "mute" then return mp.get_property_bool("mute") and "Unmute" or "Mute" end
     if id == "fs" then return mp.get_property_bool("fullscreen") and "Exit fullscreen" or "Fullscreen" end
+    if id == "f:pl_loop" then
+        local ls = C.PL.loop_state()
+        return (ls == "one") and "Loop: this file" or ((ls == "all") and "Loop: whole list" or "Loop: off")
+    end
     return TIP_TEXT[id]
 end
 
@@ -297,8 +307,17 @@ function D.draw_topbar(g)
     D.shape(D.path_rect(0, tr.y, g.w, tbh), T.bg, cfg.BG_ALPHA)
     D.shape(D.path_rect(0, tr.y + tbh - 1 * sc, g.w, 1 * sc), T.line, 150)
     local title = mp.get_property("filename/no-ext") or mp.get_property("media-title") or ""
-    local maxc = math.max(8, math.floor((st.title_x1 - 40 * sc) / (9.5 * sc)))
-    D.text(18 * sc, tr.y + tbh / 2, C.trunc(title, maxc), 16 * sc, T.text, 4, 0, true)
+    local max_w = math.max(80 * sc, st.title_x1 - 36 * sc)
+    local disp_title = title
+    if D.text_width(disp_title, 16 * sc, true, g.w, g.h) > max_w then
+        local lo, hi = 4, #title
+        while lo < hi do
+            local mid = math.floor((lo + hi + 1) / 2)
+            if D.text_width(C.trunc(title, mid), 16 * sc, true, g.w, g.h) <= max_w then lo = mid else hi = mid - 1 end
+        end
+        disp_title = C.trunc(title, lo)
+    end
+    D.text(18 * sc, tr.y + tbh / 2, disp_title, 16 * sc, T.text, 4, 0, true)
     local cy = tr.y + tbh / 2
     for id, r in pairs(st.TE) do
         local h = st.hover == id or st.pressed == id

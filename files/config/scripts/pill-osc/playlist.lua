@@ -332,7 +332,7 @@ function PL.thumb_sync()
         if f then f:close(); PL.th_ok[path] = true end
     end
     if PL.th_ok[path] then
-        local x = math.floor(want.edge + 12 * sc)
+        local x = math.floor(C.clamp(want.edge + 12 * sc, 8 * sc, math.max(8 * sc, g.w - W - 12 * sc)))
         local y = math.floor(C.clamp(want.r.y + want.r.h / 2 - H / 2, (cfg.TOPBAR_H + 14) * sc, g.h - H - 20 * sc))
         local sig = path .. x .. "," .. y
         if PL.th_shown ~= sig then
@@ -713,13 +713,14 @@ function PL.draw(g, now)
             D.text(x + pad + 30 * sc, gy + rh / 2 - 1 * sc, C.trunc(it.name, maxch), 16 * sc, T.accent, 4, 0, true)
         end
     end
-    local ax = x + w - 24 * sc
-    if P.scroll > 0 then
-        D.shape(D.path_poly({ { ax - 5 * sc, ly0 - 1 * sc }, { ax + 5 * sc, ly0 - 1 * sc }, { ax, ly0 - 7 * sc } }), T.dim, 0)
-    end
-    if P.scroll + vis < nr then
-        local by = y + h - 9 * sc
-        D.shape(D.path_poly({ { ax - 5 * sc, by - 6 * sc }, { ax + 5 * sc, by - 6 * sc }, { ax, by } }), T.dim, 0)
+    if nr > vis then
+        local tx = x + w - 7 * sc
+        local th_all = vis * rh
+        local thumb_h = math.max(24 * sc, th_all * (vis / nr))
+        local max_scr = math.max(1, nr - vis)
+        local thumb_y = ly0 + (th_all - thumb_h) * (P.scroll / max_scr)
+        D.shape(D.path_rrect(tx, ly0, 3.5 * sc, th_all, 1.8 * sc), T.line, 200)
+        D.shape(D.path_rrect(tx, thumb_y, 3.5 * sc, thumb_h, 1.8 * sc), T.accent, 90)
     end
     if PL.want and PL.th_rect then
         local tr = PL.th_rect
