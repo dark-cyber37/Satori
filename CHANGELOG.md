@@ -2,6 +2,30 @@
 
 All notable changes to Satori. Versions follow the GitHub release tags.
 
+## v1.2 (2026-12-25)
+
+- **Settings window** (press `,`, Tools > Settings, or right-click > Settings):
+  - Centered, draggable modal window with 6 sidebar tabs: Playback, Video, Subtitles,
+    Appearance, Shortcuts, and About
+  - Theme color-swatch cards, toggle switches, sliders, inline number typing, and
+    maintenance actions (Clear watch history, Clear thumbnail cache, Reset all settings)
+  - Quick Tools (`...`) slimmed down strictly to 8 in-video actions: Mode, Original,
+    Night mode, Sync delays, Sleep timer, A-B loop, Screenshot, and Stats
+- **Seamless auto-updater** (Settings > About):
+  - Configurable auto-check cadence: Off, Daily, Weekly, Every 5 opens, or Every 10 opens
+  - Manual `Check now`, non-intrusive start-screen update pill, `Release notes` link,
+    and one-click `Update now` (downloads release zip and updates in place via `install.ps1 -Quiet`)
+- **Audio, chapters, subtitles & start screen**:
+  - Audio output device switcher (`AUDIO` popup > Output device, or right-click > Audio device)
+  - Chapters popup with timestamps (right-click > Chapters)
+  - Subtitle font picker in Settings > Subtitles (`Default`, `Segoe UI`, `Trebuchet`, `Arial`, `Verdana`)
+  - Right-click any Continue watching card on the start screen to play from start, open
+    its folder in Explorer, or remove it from history
+- **Architecture & CI**:
+  - Modularized `pill-osc` into a native mpv script directory (`scripts/pill-osc/`) with
+    automatic cleanup of legacy `pill-osc.lua` on upgrade
+  - Added `scripts/build-release.ps1` and GitHub Actions CI + automated Release workflows
+
 ## v1.1.1 (2026-12-25)
 
 - Playlist reliability:

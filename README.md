@@ -78,9 +78,10 @@ Windows SmartScreen may warn about the `.bat` file: choose *More info > Run anyw
 | Show controls | Move the mouse |
 | Menu | Right-click |
 | Tools | `...` button in the pill |
+| Settings | Press `,`, or Tools > Settings |
 | Playlist | Press `l`, or the list button in the pill |
 | All shortcuts | Press `?` |
-| Change a shortcut | Tools > Shortcuts, click an action, press a key |
+| Change a shortcut | Settings > Shortcuts, click an action, press a key |
 | Compare with original | Hold `Tab` (double-tap to stay) |
 
 ## Something not working?
