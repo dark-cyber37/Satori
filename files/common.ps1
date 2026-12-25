@@ -7,7 +7,10 @@ function Resolve-RealMpv($p) {
     $it = Get-Item $p -ErrorAction SilentlyContinue
     if ($it -and $it.LinkType -and $it.Target) {
         $t = @($it.Target)[0]
-        if (Test-Path $t) { return $t }
+        if ($t -and -not [IO.Path]::IsPathRooted($t)) {
+            $t = [IO.Path]::GetFullPath((Join-Path (Split-Path $p) $t))
+        }
+        if ($t -and (Test-Path $t)) { return $t }
     }
     $shim = [IO.Path]::ChangeExtension($p, '.shim')   # Scoop writes: path = "C:\...\mpv.exe"
     if (Test-Path $shim) {

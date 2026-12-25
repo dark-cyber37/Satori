@@ -1,17 +1,14 @@
--- pill-osc.lua  v2  -  floating "pill" playback controls for mpv
--- Place in:  C:\mpv\portable_config\scripts\pill-osc.lua
--- Needs:     enhance-toggles.lua (for the Neural / Deband / Denoise / Mode tiles)
--- Remove the uosc folder from scripts\ (two interfaces can't coexist).
+-- pill-osc.lua  -  Satori floating "pill" playback controls for mpv
+-- Needs: enhance-toggles.lua (for the Neural / Deband / Denoise / Mode tiles)
 --
 -- Features
 --   * floating pill, auto-hide, slide + fade animation, mini progress line when hidden
---   * title overlay + mode badge (top-left)
---   * Netflix-style "Skip" button in the first minutes of an episode
+--   * slim top bar + mode badge, playlist drawer with season grouping & hover thumbnails
+--   * "Skip Opening" button on episodes with Opening / Intro chapters
 --   * "..." tools panel: neural/deband/denoise/mode, picture sliders, sync delays,
---     episode list, theme, skip length, screenshot
---   * chapter ticks + chapter name in the seek tooltip
+--     subtitle styling, sleep timer, bookmarks, rebindable shortcuts, themes
+--   * chapter ticks + chapter name + thumbfast preview in the seek tooltip
 --   * hold left mouse on the RIGHT half of the video = 2x speed
---   * theme presets (key F7): Neutral, Amber, Anime, Blue
 -- Mouse: click video = pause/play, double-click = fullscreen, wheel = volume.
 
 local mp = require 'mp'
@@ -27,9 +24,6 @@ local BG_ALPHA         = 0x3A     -- pill background: 0 = solid, 255 = invisible
 local FONT             = "Segoe UI"
 local HOLD_SPEED       = 2.0      -- hold-to-speed rate
 local HOLD_DELAY       = 0.30     -- seconds to hold before speed kicks in
-local SKIP_WINDOW      = 300      -- skip button shows during the first N seconds
-local SKIP_MIN_LENGTH  = 480      -- ...only for videos longer than N seconds
-local SKIP_OPTIONS     = { 60, 75, 85, 90, 105, 120, 0 }   -- 0 = off
 local VOL_MAX          = 130    -- highest volume the slider / number allows
 local TOPBAR_H         = 40     -- top window bar height (at 1080p)
 local UPNEXT_SECS      = 20     -- "Up next" card appears this many seconds before the end
@@ -177,11 +171,15 @@ local STATE_FILE = mp.command_native({ "expand-path", "~~/pill-osc-state.json" }
 
 local function load_state()
     if not STATE_FILE then return end
-    local f = io.open(STATE_FILE, "r")
-    if not f then return end
-    local s = f:read("*a")
-    f:close()
-    local t = utils.parse_json(s)
+    local function read_json(p)
+        local f = io.open(p, "r")
+        if not f then return nil end
+        local s = f:read("*a")
+        f:close()
+        local parsed = utils.parse_json(s)
+        return type(parsed) == "table" and parsed or nil
+    end
+    local t = read_json(STATE_FILE) or read_json(STATE_FILE .. ".bak")
     if type(t) == "table" then
         if type(t.theme) == "number" and THEMES[t.theme] then st.theme = t.theme end
         if type(t.skip) == "number" then st.skip_secs = t.skip end
@@ -216,15 +214,27 @@ end
 
 local function save_state()
     if not STATE_FILE then return end
-    local f = io.open(STATE_FILE, "w")
-    if f then
-        f:write(utils.format_json({ theme = st.theme, skip = st.skip_secs, mini = st.mini_mode,
-                                   notify = st.notify, time = st.time_mode,
-                                   stats = st.stats_on, night = st.night, series = st.series,
-                                   recent = st.recent, autonext = st.autonext, subs = st.subs,
-                                   bm = st.bm, perf = st.perf, lightscrub = st.lightscrub,
-                                   ui = st.ui, win = st.win, keys = st.keys, seen = st.seen }))
-        f:close()
+    local payload = utils.format_json({ theme = st.theme, skip = st.skip_secs, mini = st.mini_mode,
+                                        notify = st.notify, time = st.time_mode,
+                                        stats = st.stats_on, night = st.night, series = st.series,
+                                        recent = st.recent, autonext = st.autonext, subs = st.subs,
+                                        bm = st.bm, perf = st.perf, lightscrub = st.lightscrub,
+                                        ui = st.ui, win = st.win, keys = st.keys, seen = st.seen })
+    if not payload then return end
+    local tmp = STATE_FILE .. ".tmp"
+    local bak = STATE_FILE .. ".bak"
+    local f = io.open(tmp, "wb")
+    if not f then return end
+    local ok = f:write(payload)
+    f:close()
+    if not ok then os.remove(tmp); return end
+    os.remove(bak)
+    os.rename(STATE_FILE, bak)
+    if os.rename(tmp, STATE_FILE) then
+        os.remove(bak)
+    else
+        os.rename(bak, STATE_FILE)
+        os.remove(tmp)
     end
 end
 
@@ -234,12 +244,14 @@ apply_theme(st.theme)
 local function toast(msg, secs)
     local now = mp.get_time()
     st.toast = { text = msg, t0 = now, t1 = now + (secs or 1.6) }
+    if ticker then ticker.timeout = 1 / 60 end
 end
 
 local function show_vol()
     if not st.notify then return end
     local now = mp.get_time()
     st.vol_hud = { t0 = now, t1 = now + 1.5 }
+    if ticker then ticker.timeout = 1 / 60 end
 end
 
 local function cycle_theme()
@@ -247,17 +259,6 @@ local function cycle_theme()
     apply_theme(st.theme)
     save_state()
     toast("Theme: " .. T.name, 1.5)
-end
-
-local function cycle_skip()
-    local idx = 1
-    for i, v in ipairs(SKIP_OPTIONS) do
-        if v == st.skip_secs then idx = i end
-    end
-    idx = idx % #SKIP_OPTIONS + 1
-    st.skip_secs = SKIP_OPTIONS[idx]
-    save_state()
-    toast(st.skip_secs > 0 and ("Skip length: " .. st.skip_secs .. " s") or "Skip button off", 1.5)
 end
 
 local MINI_LABEL = { always = "Always", windowed = "Windowed only", off = "Off" }
@@ -279,13 +280,15 @@ end
 ------------------------------------------------------------------
 local NIGHT_FILTERS = {
     off    = "",
-    light  = "lavfi=[acompressor=threshold=0.125:ratio=3:attack=20:release=250:makeup=2]",
-    strong = "lavfi=[acompressor=threshold=0.063:ratio=6:attack=15:release=200:makeup=4,alimiter=limit=0.95]",
+    light  = "@satori-night:lavfi=[acompressor=threshold=0.125:ratio=3:attack=20:release=250:makeup=2]",
+    strong = "@satori-night:lavfi=[acompressor=threshold=0.063:ratio=6:attack=15:release=200:makeup=4,alimiter=limit=0.95]",
 }
 local NIGHT_LABEL = { off = "Off", light = "Light", strong = "Strong" }
 
 local function apply_night()
-    mp.set_property("af", NIGHT_FILTERS[st.night] or "")
+    mp.commandv("af", "remove", "@satori-night")
+    local flt = NIGHT_FILTERS[st.night]
+    if flt and flt ~= "" then mp.commandv("af", "add", flt) end
 end
 
 local function cycle_night()
@@ -400,7 +403,7 @@ local function series_key()
     end
     local dir = utils.split_path(path)
     if not dir or dir == "" then return nil end
-    return dir:lower()
+    return (dir:lower():gsub("/", "\\"))
 end
 
 local function selected_track(kind)
@@ -489,9 +492,12 @@ local function denoise_on()
     local vf = mp.get_property_native("vf")
     if type(vf) ~= "table" then return false end
     for _, f in ipairs(vf) do
-        if type(f) == "table" and f.name == "lavfi" and f.enabled ~= false then
-            local g = (f.params and f.params.graph) or "hqdn3d"
-            if g:find("hqdn3d", 1, true) then return true end
+        if type(f) == "table" and f.enabled ~= false then
+            if f.label == "satori-denoise" then return true end
+            if f.name == "lavfi" then
+                local g = (f.params and f.params.graph) or ""
+                if g:find("hqdn3d", 1, true) then return true end
+            end
         end
     end
     return false
@@ -650,17 +656,17 @@ end
 local function record_progress()
     local c = st.cur_file
     if not c or not c.path or not c.dur or c.dur < 60 or not c.pos then return end
-    local key = c.path:lower()
+    local key = (c.path:lower():gsub("/", "\\"))
     for i = #st.recent, 1, -1 do
-        if type(st.recent[i]) ~= "table" or (st.recent[i].path or ""):lower() == key then
+        if type(st.recent[i]) ~= "table" or ((st.recent[i].path or ""):lower():gsub("/", "\\")) == key then
             table.remove(st.recent, i)
         end
     end
     table.insert(st.recent, 1, { path = c.path, title = c.title or "?", pos = math.floor(c.pos),
                                  dur = math.floor(c.dur), done = (c.dur - c.pos) < 45 })
     while #st.recent > 20 do table.remove(st.recent) end
-    st.seen[(key:gsub("/", "\\"))] = { p = math.floor(c.pos), d = math.floor(c.dur),
-                                        done = (c.dur - c.pos) < 45, t = os.time() }
+    st.seen[key] = { p = math.floor(c.pos), d = math.floor(c.dur),
+                     done = (c.dur - c.pos) < 45, t = os.time() }
     do                                                          -- keep at most 1500 files
         local n, ks = 0, {}
         for k, v in pairs(st.seen) do n = n + 1; ks[#ks + 1] = { k = k, t = (type(v) == "table" and v.t) or 0 } end
@@ -684,8 +690,13 @@ end
 
 local SUB_COLORS  = { White = "#FFFFFF", Yellow = "#FFE066", Gray = "#C8C8C8" }
 local SUB_OUTLINE = { Thin = 1.5, Normal = 3, Thick = 4.5 }
-local SCALE_OPTS  = { min = 0.3, max = 3,   step = 0.05, dec = 2, maxdigits = 3 }
-local SUBPOS_OPTS = { min = 0,   max = 150, step = 1,    dec = 0, maxdigits = 3 }
+local ED = {
+    SCALE  = { min = 0.3,  max = 3,       step = 0.05, dec = 2, maxdigits = 3 },
+    SUBPOS = { min = 0,    max = 150,     step = 1,    dec = 0, maxdigits = 3 },
+    PIC    = { min = -100, max = 100,     step = 1,    dec = 0, maxdigits = 3 },
+    DELAY  = { min = -60,  max = 60,      step = 0.1,  dec = 1, maxdigits = 4 },
+    VOL    = { min = 0,    max = VOL_MAX, step = 1,    dec = 0, maxdigits = 3 },
+}
 
 local function set_first(names, val)
     for _, n in ipairs(names) do
@@ -775,7 +786,7 @@ local function sleep_tick()
 end
 
 local function bm_key()
-    return st.cur_file and st.cur_file.path and st.cur_file.path:lower() or nil
+    return st.cur_file and st.cur_file.path and (st.cur_file.path:lower():gsub("/", "\\")) or nil
 end
 
 local function add_bookmark()
@@ -905,13 +916,8 @@ end
 ------------------------------------------------------------------
 -- Layers (popup lists and panels)
 ------------------------------------------------------------------
-local end_edit = nil        -- forward declaration (number editing, defined further down)
-
-local stop_capture = nil   -- defined with the shortcut bindings below
-local start_capture = nil
-local resolve_conflict = nil
-local reset_action, reset_all = nil, nil
-local function action_label(id)
+local KB = {}              -- shortcut bindings & key capture (table keeps top-level locals well under 200)
+function KB.action_label(id)
     for _, a in ipairs(SHORTCUTS) do if a.id == id then return a.label end end
     return id
 end
@@ -929,9 +935,9 @@ end
 
 local function close_layer()
     st.conflict = nil
-    if st.capture and stop_capture then stop_capture(false) end
+    if st.capture and KB.stop_capture then KB.stop_capture(false) end
     if st.layer and st.layer.kind == "subs" then capture_subs() end
-    if st.edit and end_edit then end_edit(false) end
+    if st.edit and ED.finish then ED.finish(false) end
     if st.layer then
         st.layer = nil
         PL.sync_esc()
@@ -940,8 +946,8 @@ end
 
 local function set_layer(L)
     if st.layer and st.layer.kind == "subs" and L.kind ~= "subs" then capture_subs() end
-    if st.edit and end_edit then end_edit(false) end
-    if st.capture and stop_capture then stop_capture(false) end
+    if st.edit and ED.finish then ED.finish(false) end
+    if st.capture and KB.stop_capture then KB.stop_capture(false) end
     st.conflict = nil
     st.layer_dir = 0                                           -- 0 open, 1 deeper, -1 back
     if st.layer and st.layer ~= L then
@@ -1027,19 +1033,30 @@ function PL.refresh(keep)                        -- keep: leave the scroll where
     PL.probe_next()
 end
 
+-- Resolve the running mpv executable so subprocesses work even when mpv is not on PATH
+function PL.mpv_exe()
+    if PL._mpv == nil then
+        local p = mp.get_property("process-path")
+        PL._mpv = (type(p) == "string" and p ~= "") and p or "mpv"
+    end
+    return PL._mpv
+end
+
 -- Durations of files not played yet: a hidden mpv opens each one (one at a time,
 -- no window, no config) and prints its length; results are saved in st.seen.
 PL.failed = {}
 function PL.probe_next()
     local P = st.pl
     if not P or P.closing or PL.busy then return end
+    if st.fade < 0.1 then PL.paused_probe = true; return end
+    PL.paused_probe = false
     for _, it in ipairs(P.items) do
         local sn = it.key and st.seen[it.key]
         if it.file and not PL.failed[it.key] and not (type(sn) == "table" and (sn.d or 0) > 0) then
             PL.busy = true
             mp.command_native_async({
                 name = "subprocess", playback_only = false, capture_stdout = true, capture_stderr = true,
-                args = { "mpv", "--no-config", "--load-scripts=no", "--vo=null", "--ao=null", "--aid=no",
+                args = { PL.mpv_exe(), "--no-config", "--load-scripts=no", "--vo=null", "--ao=null", "--aid=no",
                          "--sid=no", "--hwdec=no", "--frames=1", "--term-playing-msg=SATORIDUR=${=duration}",
                          "--", it.file },
             }, function(ok, res)
@@ -1092,17 +1109,47 @@ function PL.icon(shape_fn, name, cx, cy, size, color, alpha)
 end
 
 -- Hover thumbnails: a hidden mpv grabs one frame (20% in) of the hovered file into a
--- raw BGRA file in mpv's cache folder; it is shown with overlay-add beside the drawer.
+-- raw BGRA file in a bounded cache folder; it is shown with overlay-add beside the drawer.
 PL.TH_ID = 50                                   -- thumbfast uses 42
-PL.th_ok, PL.th_fail = {}, {}
+PL.th_ok, PL.th_fail, PL.th_made = {}, {}, 0
+
+function PL.th_prune()
+    if not PL.th_dir then return end
+    local files = utils.readdir(PL.th_dir, "files")
+    if not files or #files <= 120 then return end
+    local list = {}
+    for _, f in ipairs(files) do
+        if f:match("^satori%-thumb%-.+%.bgra$") then
+            local p = utils.join_path(PL.th_dir, f)
+            local info = utils.file_info(p)
+            list[#list + 1] = { p = p, t = (info and info.mtime) or 0 }
+        end
+    end
+    if #list <= 120 then return end
+    table.sort(list, function(a, b) return a.t < b.t end)
+    for i = 1, #list - 80 do
+        os.remove(list[i].p)
+        PL.th_ok[list[i].p] = nil
+    end
+end
+
 function PL.th_path(key, w, h)
     local hsh = 5381
     local str = key .. "|" .. w .. "x" .. h
     for i = 1, #str do hsh = (hsh * 33 + str:byte(i)) % 4294967296 end
     if not PL.th_dir then
-        local d = mp.command_native({ "expand-path", "~~cache/" })
-        if type(d) ~= "string" or d == "" or d:find("~~", 1, true) then d = mp.command_native({ "expand-path", "~~/" }) end
-        PL.th_dir = d
+        local base = mp.command_native({ "expand-path", "~~cache/" })
+        if type(base) ~= "string" or base == "" or base:find("~~", 1, true) then
+            base = os.getenv("TEMP") or os.getenv("TMP") or mp.command_native({ "expand-path", "~~/" })
+        end
+        local sub = utils.join_path(base, "satori-thumbs")
+        if not utils.file_info(sub) then
+            local is_win = package.config:sub(1, 1) == "\\"
+            mp.command_native({ name = "subprocess", playback_only = false,
+                args = is_win and { "cmd", "/c", "mkdir", sub } or { "mkdir", "-p", sub } })
+        end
+        PL.th_dir = utils.file_info(sub) and sub or base
+        PL.th_prune()
     end
     return utils.join_path(PL.th_dir, string.format("satori-thumb-%08x.bgra", hsh))
 end
@@ -1144,7 +1191,7 @@ function PL.thumb_sync()
     PL.th_busy = true
     mp.command_native_async({
         name = "subprocess", playback_only = false, capture_stdout = true, capture_stderr = true,
-        args = { "mpv", "--no-config", "--msg-level=all=no", "--really-quiet", "--no-terminal",
+        args = { PL.mpv_exe(), "--no-config", "--msg-level=all=no", "--really-quiet", "--no-terminal",
                  "--load-scripts=no", "--osc=no", "--ytdl=no", "--load-auto-profiles=no",
                  "--no-sub", "--no-audio", "--start=" .. at, "--hr-seek=no", "--frames=1", "--hwdec=no",
                  "--vd-lavc-fast", "--vd-lavc-skiploopfilter=all", "--sws-scaler=fast-bilinear",
@@ -1156,7 +1203,14 @@ function PL.thumb_sync()
         local f = io.open(path, "rb")
         local size = f and f:seek("end") or 0
         if f then f:close() end
-        if size >= W * H * 4 then PL.th_ok[path] = true else PL.th_fail[path] = true end
+        if size >= W * H * 4 then
+            PL.th_ok[path] = true
+            PL.th_made = PL.th_made + 1
+            if PL.th_made % 20 == 0 then PL.th_prune() end
+        else
+            os.remove(path)
+            PL.th_fail[path] = true
+        end
     end)
 end
 
@@ -1404,21 +1458,6 @@ local function open_list(kind, anchor)
         if #items == 0 then
             items[1] = { label = "Nothing watched yet", active = false, run = function() end }
         end
-    elseif kind == "episodes" then
-        title = "Episodes"
-        local dir, file, list = scan_dir()
-        if not list or #list == 0 then
-            items[1] = { label = "No episodes found", active = false, run = function() end }
-        else
-            for i, f in ipairs(list) do
-                if f == file then scroll = math.max(0, i - 7) end
-                items[#items + 1] = {
-                    label = trunc((f:gsub("%.[^.]+$", "")), 52),
-                    active = (f == file),
-                    run = function() mp.commandv("loadfile", utils.join_path(dir, f), "replace") end,
-                }
-            end
-        end
     end
 
     set_layer({ kind = "list", sub = kind, anchor = anchor, items = items, title = title,
@@ -1518,27 +1557,24 @@ local function nudge(prop, d)
 end
 
 -- ----- typing an exact number into a Picture / Sync value -----
-local PIC_OPTS   = { min = -100, max = 100, step = 1,   dec = 0, maxdigits = 3 }
-local DELAY_OPTS = { min = -60,  max = 60,  step = 0.1, dec = 1, maxdigits = 4 }
-
-local function round_to(v, dec)
+function ED.round_to(v, dec)
     local m = 10 ^ dec
     return math.floor(v * m + 0.5) / m
 end
 
-local function fmt_edit(v, dec)
+function ED.fmt(v, dec)
     if dec > 0 then return string.format("%." .. dec .. "f", v) end
     return string.format("%d", v)
 end
 
-local function edit_apply(v)
+function ED.apply(v)
     local e = st.edit
     if not e then return end
-    local val = round_to(clamp(v, e.o.min, e.o.max), e.o.dec)
+    local val = ED.round_to(clamp(v, e.o.min, e.o.max), e.o.dec)
     if e.o.set then e.o.set(val) else mp.set_property_number(e.prop, val) end
 end
 
-end_edit = function(rebind_esc)
+function ED.finish(rebind_esc)
     if not st.edit then return end
     st.edit = nil
     for _, name in ipairs(st.edit_keys or {}) do mp.remove_key_binding(name) end
@@ -1548,22 +1584,22 @@ end_edit = function(rebind_esc)
     end
 end
 
-local function commit_edit()
+function ED.commit()
     local e = st.edit
     if not e then return end
     local v = tonumber(e.buf)
-    if v then edit_apply(v) else edit_apply(e.orig) end
-    end_edit(true)
+    if v then ED.apply(v) else ED.apply(e.orig) end
+    ED.finish(true)
 end
 
-local function cancel_edit()
+function ED.cancel()
     local e = st.edit
     if not e then return end
-    edit_apply(e.orig)
-    end_edit(true)
+    ED.apply(e.orig)
+    ED.finish(true)
 end
 
-local function edit_digit(d)
+function ED.digit(d)
     local e = st.edit
     if not e then return end
     if e.fresh then
@@ -1576,7 +1612,7 @@ local function edit_digit(d)
     if #digits < e.o.maxdigits then e.buf = e.buf .. d end
 end
 
-local function edit_dot()
+function ED.dot()
     local e = st.edit
     if not e or e.o.dec == 0 then return end
     if e.fresh or e.buf == "" then
@@ -1589,7 +1625,7 @@ local function edit_dot()
     e.fresh = false
 end
 
-local function edit_minus()
+function ED.minus()
     local e = st.edit
     if not e then return end
     if e.fresh then
@@ -1601,25 +1637,25 @@ local function edit_minus()
     end
 end
 
-local function edit_bs()
+function ED.bs()
     local e = st.edit
     if not e then return end
     if e.fresh then e.buf, e.fresh = "", false else e.buf = e.buf:sub(1, -2) end
 end
 
-local function edit_step(d)
+function ED.step(d)
     local e = st.edit
     if not e then return end
-    local v = round_to(clamp((tonumber(e.buf) or 0) + d * e.o.step, e.o.min, e.o.max), e.o.dec)
-    e.buf, e.fresh = fmt_edit(v, e.o.dec), false
-    edit_apply(v)
+    local v = ED.round_to(clamp((tonumber(e.buf) or 0) + d * e.o.step, e.o.min, e.o.max), e.o.dec)
+    e.buf, e.fresh = ED.fmt(v, e.o.dec), false
+    ED.apply(v)
 end
 
-local function begin_edit(prop, opts)
-    if st.edit then end_edit(true) end
-    local o = opts or PIC_OPTS
-    local cur = round_to((o.get and o.get()) or mp.get_property_number(prop) or 0, o.dec)
-    st.edit = { prop = prop, o = o, buf = fmt_edit(cur, o.dec), fresh = true, orig = cur }
+function ED.begin(prop, opts)
+    if st.edit then ED.finish(true) end
+    local o = opts or ED.PIC
+    local cur = ED.round_to((o.get and o.get()) or mp.get_property_number(prop) or 0, o.dec)
+    st.edit = { prop = prop, o = o, buf = ED.fmt(cur, o.dec), fresh = true, orig = cur }
     st.edit_keys = {}
     mp.remove_key_binding("pill-esc")      -- Esc now cancels the edit instead of closing the panel
     local function bind(key, name, fn)
@@ -1628,20 +1664,20 @@ local function begin_edit(prop, opts)
     end
     for d = 0, 9 do
         local ds = tostring(d)
-        bind(ds, "pe-d" .. ds, function() edit_digit(ds) end)
-        bind("KP" .. ds, "pe-kp" .. ds, function() edit_digit(ds) end)
+        bind(ds, "pe-d" .. ds, function() ED.digit(ds) end)
+        bind("KP" .. ds, "pe-kp" .. ds, function() ED.digit(ds) end)
     end
     if o.dec > 0 then
-        bind(".", "pe-dot", edit_dot)
-        bind("KP_DEC", "pe-kpdot", edit_dot)
+        bind(".", "pe-dot", ED.dot)
+        bind("KP_DEC", "pe-kpdot", ED.dot)
     end
-    bind("-", "pe-minus", edit_minus)
-    bind("BS", "pe-bs", edit_bs)
-    bind("UP", "pe-up", function() edit_step(1) end)
-    bind("DOWN", "pe-down", function() edit_step(-1) end)
-    bind("ENTER", "pe-enter", commit_edit)
-    bind("KP_ENTER", "pe-kpenter", commit_edit)
-    bind("ESC", "pe-esc", cancel_edit)
+    bind("-", "pe-minus", ED.minus)
+    bind("BS", "pe-bs", ED.bs)
+    bind("UP", "pe-up", function() ED.step(1) end)
+    bind("DOWN", "pe-down", function() ED.step(-1) end)
+    bind("ENTER", "pe-enter", ED.commit)
+    bind("KP_ENTER", "pe-kpenter", ED.commit)
+    bind("ESC", "pe-esc", ED.cancel)
 end
 
 ------------------------------------------------------------------
@@ -2093,7 +2129,7 @@ draw_layer_inner = function(g, E)
             local val = mp.get_property_number(prop) or 0
             local f = clamp((val + 100) / 200, 0, 1)
             local hit = { x = tx0 - 8 * sc, y = ry - 16 * sc, w = (tx1 - tx0) + 16 * sc, h = 32 * sc,
-                          kind = "slider", tx0 = tx0, tx1 = tx1, min = -100, max = 100, prop = prop, o = PIC_OPTS,
+                          kind = "slider", tx0 = tx0, tx1 = tx1, min = -100, max = 100, prop = prop, o = ED.PIC,
                           set = function(v) mp.set_property_number(prop, v) end }
             addhit(hit)
             local hot_s = hov(hit) or (st.drag == "slider" and st.drag_hit and st.drag_hit.tx0 == tx0 and st.drag_hit.y == hit.y)
@@ -2106,8 +2142,8 @@ draw_layer_inner = function(g, E)
             shape(path_rrect(math.min(mid, fx), ry - bh / 2, math.max(bh, math.abs(fx - mid)), bh, bh / 2), T.accent, 0)
             shape(path_circle(fx, ry, 7 * sc), T.accent, 0)
             local fr = { x = x + w2 - pad - 54 * sc, y = ry - 15 * sc, w = 54 * sc, h = 30 * sc,
-                         kind = "button", id = "val:" .. prop, prop = prop, o = PIC_OPTS, close = false,
-                         run = function() begin_edit(prop, PIC_OPTS) end }
+                         kind = "button", id = "val:" .. prop, prop = prop, o = ED.PIC, close = false,
+                         run = function() ED.begin(prop, ED.PIC) end }
             addhit(fr)
             if st.edit and st.edit.prop == prop then
                 shape(path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
@@ -2144,8 +2180,8 @@ draw_layer_inner = function(g, E)
             button({ x = bx, y = ry - 17 * sc, w = 38 * sc, h = 34 * sc }, "-", 22 * sc,
                 function() nudge(prop, -0.1) end, false, prop .. "-minus")
             local fr = { x = bx + 38 * sc + 6 * sc, y = ry - 15 * sc, w = 88 * sc, h = 30 * sc,
-                         kind = "button", id = "val:" .. prop, prop = prop, o = DELAY_OPTS, close = false,
-                         run = function() begin_edit(prop, DELAY_OPTS) end }
+                         kind = "button", id = "val:" .. prop, prop = prop, o = ED.DELAY, close = false,
+                         run = function() ED.begin(prop, ED.DELAY) end }
             addhit(fr)
             if st.edit and st.edit.prop == prop then
                 shape(path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
@@ -2187,13 +2223,13 @@ draw_layer_inner = function(g, E)
             local ry = y + pad + title_h + (i - 1) * row_h + row_h / 2
             text(x + pad, ry, label, 17 * sc, T.text, 4)
             local function stepv(d)
-                o.set(round_to(clamp(o.get() + d * o.step, o.min, o.max), o.dec))
+                o.set(ED.round_to(clamp(o.get() + d * o.step, o.min, o.max), o.dec))
             end
             button({ x = cx0, y = ry - 16 * sc, w = 36 * sc, h = 32 * sc }, "-", 22 * sc,
                 function() stepv(-1) end, false, prop .. "-minus")
             local fr = { x = cx0 + 44 * sc, y = ry - 15 * sc, w = 96 * sc, h = 30 * sc,
                          kind = "button", id = "val:" .. prop, prop = prop, o = o, close = false,
-                         run = function() begin_edit(prop, o) end }
+                         run = function() ED.begin(prop, o) end }
             addhit(fr)
             if st.edit and st.edit.prop == prop then
                 shape(path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
@@ -2241,7 +2277,7 @@ draw_layer_inner = function(g, E)
             else
                 local r = { x = x + 8 * sc, y = ry - row_h / 2 + 2 * sc, w = w2 - 16 * sc, h = row_h - 4 * sc,
                             kind = "button", id = "key:" .. a.id, close = false,
-                            run = function() if start_capture then start_capture(a.id) end end }
+                            run = function() if KB.start_capture then KB.start_capture(a.id) end end }
                 addhit(r)
                 local capt = st.capture == a.id
                 if capt then
@@ -2266,7 +2302,7 @@ draw_layer_inner = function(g, E)
                     shape(path_circle(x + pad + #a.label * 8.6 * sc + 10 * sc, ry, 3 * sc), T.accent, 0)
                     local rr = { x = kx - 34 * sc, y = ry - 13 * sc, w = 26 * sc, h = 26 * sc,
                                  kind = "button", id = "rst:" .. a.id, close = false,
-                                 run = function() reset_action(a.id) end }
+                                 run = function() KB.reset_action(a.id) end }
                     addhit(rr)
                     local hr = hov(rr)
                     if hr then shape(path_rrect(rr.x, rr.y, rr.w, rr.h, 6 * sc), T.accent, 215) end
@@ -2286,20 +2322,20 @@ draw_layer_inner = function(g, E)
                  changed > 0 and (changed .. " changed  |  x resets one") or "All keys are default", 13 * sc, T.dim, 4)
             if changed > 0 then
                 button({ x = x + w2 - pad - 110 * sc, y = fy, w = 110 * sc, h = 34 * sc }, "Reset all", 15 * sc,
-                    function() reset_all() end, false, "keys-reset-all")
+                    function() KB.reset_all() end, false, "keys-reset-all")
             end
         end
         if cf then
             local sy = y + h2 - pad - foot_h - strip_h + 10 * sc
             shape(path_rect(x + pad, sy - 6 * sc, w2 - 2 * pad, 1 * sc), T.line, 120)
-            text(x + pad, sy + 14 * sc, key_label(cf.key) .. " is already used by " .. action_label(cf.other) .. ".",
+            text(x + pad, sy + 14 * sc, key_label(cf.key) .. " is already used by " .. KB.action_label(cf.other) .. ".",
                  15 * sc, T.text, 4, 0, true)
             local old = cf.old and key_label(cf.old) or "no key"
-            text(x + pad, sy + 40 * sc, "Swap: " .. action_label(cf.other) .. " gets " .. old, 13 * sc, T.dim, 4)
+            text(x + pad, sy + 40 * sc, "Swap: " .. KB.action_label(cf.other) .. " gets " .. old, 13 * sc, T.dim, 4)
             button({ x = x + w2 - pad - 196 * sc, y = sy + 24 * sc, w = 92 * sc, h = 32 * sc }, "Swap", 15 * sc,
-                function() resolve_conflict(true) end, false, "cf-swap")
+                function() KB.resolve_conflict(true) end, false, "cf-swap")
             button({ x = x + w2 - pad - 96 * sc, y = sy + 24 * sc, w = 96 * sc, h = 32 * sc }, "Cancel", 15 * sc,
-                function() resolve_conflict(false) end, false, "cf-cancel")
+                function() KB.resolve_conflict(false) end, false, "cf-cancel")
         end
         if L.scroll + vis < #SHORTCUTS then
             local cx2 = x + w2 / 2
@@ -2308,18 +2344,21 @@ draw_layer_inner = function(g, E)
         end
 
     elseif L.kind == "help" then
-        local keys = {
-            { "Space", "Play / pause" }, { "Left / Right", "Seek 5 s" }, { "Up / Down", "Seek 1 min" },
-            { "f", "Fullscreen" }, { "m", "Mute" }, { "9 / 0", "Volume" }, { "[ / ]", "Speed" },
-            { "j", "Next subtitle" }, { "#", "Next audio" }, { "s", "Screenshot" }, { "b", "Add bookmark" },
-            { "Tab", "Hold: original picture" }, { "Tab x2", "Stay on original" }, { "?", "This help" },
-            { "F1", "Neural upscale" }, { "F2", "Deband" }, { "F3", "Denoise" }, { "F4", "Status" },
-            { "F5 / F6", "Anime / live mode" }, { "F7", "Theme" }, { "F8", "Mini bar" }, { "F9", "A-B loop" },
-            { "F10", "Stats" }, { "F11", "Night mode" }, { "Right-click", "Menu" },
-            { "Click / double", "Pause / fullscreen" }, { "Hold right half", "2x speed" }, { "Wheel", "Volume" },
-        }
+        local keys = {}
+        for _, a in ipairs(SHORTCUTS) do
+            if a.id then
+                local k = key_of(a)
+                if k then keys[#keys + 1] = { key_label(k), a.label } end
+            end
+        end
+        keys[#keys + 1] = { "Tab", "Hold: original picture" }
+        keys[#keys + 1] = { "Tab x2", "Stay on original" }
+        keys[#keys + 1] = { "Right-click", "Menu" }
+        keys[#keys + 1] = { "Click / double", "Pause / fullscreen" }
+        keys[#keys + 1] = { "Hold right half", "2x speed" }
+        keys[#keys + 1] = { "Wheel", "Volume" }
         local per = math.ceil(#keys / 2)
-        local colw, row_h, pad = 380 * sc, 27 * sc, 24 * sc
+        local colw, row_h, pad = 380 * sc, 25 * sc, 22 * sc
         local w2 = 2 * colw + 2 * pad
         local h2 = per * row_h + 2 * pad + 40 * sc
         local x = (g.w - w2) / 2
@@ -2333,8 +2372,8 @@ draw_layer_inner = function(g, E)
             local r = (i <= per) and (i - 1) or (i - 1 - per)
             local kx = x + pad + c * colw
             local ky = y + pad + 40 * sc + r * row_h + row_h / 2
-            text(kx, ky, kv[1], 15 * sc, T.accent, 4, 0, true)
-            text(kx + 150 * sc, ky, kv[2], 15 * sc, T.text, 4)
+            text(kx, ky, kv[1], 14 * sc, T.accent, 4, 0, true)
+            text(kx + 150 * sc, ky, kv[2], 14 * sc, T.text, 4)
         end
 
     elseif L.kind == "subs" then
@@ -2353,8 +2392,8 @@ draw_layer_inner = function(g, E)
         local function row_y(i) return y + pad + title_h + (i - 1) * row_h + row_h / 2 end
 
         local function step_prop(prop, o, d)
-            local cur = round_to(mp.get_property_number(prop) or 0, o.dec)
-            mp.set_property_number(prop, round_to(clamp(cur + d * o.step, o.min, o.max), o.dec))
+            local cur = ED.round_to(mp.get_property_number(prop) or 0, o.dec)
+            mp.set_property_number(prop, ED.round_to(clamp(cur + d * o.step, o.min, o.max), o.dec))
         end
 
         local function stepper(i, label, prop, o, disp)
@@ -2364,7 +2403,7 @@ draw_layer_inner = function(g, E)
                 function() step_prop(prop, o, -1) end, false, prop .. "-minus")
             local fr = { x = cx0 + 44 * sc, y = ry - 15 * sc, w = 90 * sc, h = 30 * sc,
                          kind = "button", id = "val:" .. prop, prop = prop, o = o, close = false,
-                         run = function() begin_edit(prop, o) end }
+                         run = function() ED.begin(prop, o) end }
             addhit(fr)
             if st.edit and st.edit.prop == prop then
                 shape(path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
@@ -2405,8 +2444,8 @@ draw_layer_inner = function(g, E)
             save_state()
         end
 
-        stepper(1, "Size", "sub-scale", SCALE_OPTS, function(v) return string.format("%.2fx", v) end)
-        stepper(2, "Position", "sub-pos", SUBPOS_OPTS, function(v) return string.format("%d", math.floor(v + 0.5)) end)
+        stepper(1, "Size", "sub-scale", ED.SCALE, function(v) return string.format("%.2fx", v) end)
+        stepper(2, "Position", "sub-pos", ED.SUBPOS, function(v) return string.format("%d", math.floor(v + 0.5)) end)
         text(cx0 + 190 * sc, row_y(2), "100 = bottom", 13 * sc, T.dim, 4)
         chips(3, "Color", {
             { "White",  s.color == "White",  function() setsub("color", "White") end },
@@ -2470,6 +2509,7 @@ function PL.draw(g, now)
     a = a * st.fade * st.fade * (3 - 2 * st.fade)     -- hides and returns together with the pill
     if a < 0.002 then st.pl_rect = nil return end
     local live = not P.closing and a > 0.5
+    if live and PL.paused_probe and not PL.busy then PL.probe_next() end
     local w = PL.W * sc
     local x = 14 * sc - (1 - a) * 40 * sc                -- left edge, slides in from the left
     local y = (TOPBAR_H + 14) * sc
@@ -2574,7 +2614,15 @@ function PL.draw(g, now)
         drag.rslot = clamp(math.floor((my - ly0) / rh + 0.5) + P.scroll, 0, nr)
         drag.slot = n
         for ri = drag.rslot + 1, nr do
-            if rows[ri].idx then drag.slot = rows[ri].idx - 1 break end
+            if rows[ri].idx then
+                drag.slot = rows[ri].idx - 1
+                break
+            elseif rows[ri].head then
+                for ii, it in ipairs(P.items) do
+                    if it.season == rows[ri].head then drag.slot = ii - 1; break end
+                end
+                break
+            end
         end
     end
     if n == 0 then
@@ -2829,7 +2877,22 @@ local function render()
         local animating = st.drag ~= nil or (st.fade > 0.001 and st.fade < 0.999)
             or (st.layer_t0 ~= nil and now - st.layer_t0 < 0.3)
             or (st.pl ~= nil and now - st.pl.t0 < PL.ANIM + 0.05)
-        ticker.timeout = animating and (1 / 60) or ((st.fade >= 0.999) and (1 / 30) or (1 / 20))
+            or (st.skip_a > 0.001 and st.skip_a < 0.999)
+            or (st.up_a > 0.001 and st.up_a < 0.999)
+            or (st.toast ~= nil and now < st.toast.t1)
+            or (st.vol_hud ~= nil and now < st.vol_hud.t1)
+            or st.resume_card ~= nil
+        if animating then
+            ticker.timeout = 1 / 60
+        elseif st.idle then
+            ticker.timeout = (now - st.last_activity < 1.0) and (1 / 30) or (1 / 8)
+        elseif st.fade >= 0.999 or st.up_rect ~= nil or st.stats_on then
+            ticker.timeout = 1 / 30
+        elseif st.mini_mode == "always" or (st.mini_mode == "windowed" and not mp.get_property_bool("fullscreen")) then
+            ticker.timeout = 0.25
+        else
+            ticker.timeout = 0.5
+        end
     end
 
     st.fhits, st.fcards = st.fhits_new, st.fcards_new
@@ -3578,6 +3641,7 @@ end
 ------------------------------------------------------------------
 local function activity()
     st.last_activity = mp.get_time()
+    if ticker and ticker.timeout > (1 / 30) then ticker.timeout = 1 / 60 end
 end
 
 local function pill_hit()
@@ -3602,11 +3666,6 @@ local function ui_over()
 end
 
 -- fast keyframe seeks while dragging; never queues more than one at a time
-local function thumbs_ready()
-    local ti = st.thumb_info
-    return ti ~= nil and ti.available ~= false and not ti.disabled and (tonumber(ti.width) or 0) > 0
-end
-
 local scrub
 scrub = function(f)
     -- video follows the knob: fast keyframe seeks, one at a time, at most ~10 per second
@@ -3699,8 +3758,6 @@ local function activate_top(id)
     end
 end
 
-local VOL_OPTS = { min = 0, max = VOL_MAX, step = 1, dec = 0, maxdigits = 3 }
-
 local function activate(id)
     if id == "play" then mp.commandv("cycle", "pause")
     elseif id == "prev" then step_episode(-1)
@@ -3709,7 +3766,7 @@ local function activate(id)
     elseif id == "fwd" then mp.commandv("seek", "10")
     elseif id == "mute" then mp.commandv("cycle", "mute")
     elseif id == "fs" then mp.commandv("cycle", "fullscreen")
-    elseif id == "volnum" then begin_edit("volume", VOL_OPTS)
+    elseif id == "volnum" then ED.begin("volume", ED.VOL)
     elseif id == "time" then
         st.time_mode = (st.time_mode == "remaining") and "elapsed" or "remaining"
         save_state()
@@ -3757,7 +3814,7 @@ local function on_down()
         local eh = layer_hit(x, y)
         if eh and eh.id == "val:" .. st.edit.prop then st.swallow = true return end
         if st.edit.prop == "volume" and pill_hit() == "volnum" then st.swallow = true return end
-        commit_edit()
+        ED.commit()
     end
 
     if st.layer then
@@ -3943,10 +4000,10 @@ local function on_wheel(dir)
         local h = layer_hit(st.mouse_x, st.mouse_y)
         if h and h.prop and h.o then
             local o = h.o
-            local cur = round_to((o.get and o.get()) or mp.get_property_number(h.prop) or 0, o.dec)
-            local v = round_to(clamp(cur + dir * o.step, o.min, o.max), o.dec)
+            local cur = ED.round_to((o.get and o.get()) or mp.get_property_number(h.prop) or 0, o.dec)
+            local v = ED.round_to(clamp(cur + dir * o.step, o.min, o.max), o.dec)
             if o.set then o.set(v) else mp.set_property_number(h.prop, v) end
-            if st.edit and st.edit.prop == h.prop then st.edit.buf, st.edit.fresh = fmt_edit(v, o.dec), false end
+            if st.edit and st.edit.prop == h.prop then st.edit.buf, st.edit.fresh = ED.fmt(v, o.dec), false end
             return
         end
     end
@@ -4034,6 +4091,17 @@ mp.register_event("playback-restart", function()
     toast(((d > 0) and "+" or "-") .. (a < 60 and string.format("%d s", math.floor(a + 0.5)) or fmt_time(a)), 1.2)
 end)
 mp.observe_property("fullscreen", "bool", function() activity() end)
+mp.observe_property("focused", "bool", function(_, v)
+    if v == false then
+        if st.drag == "seek" and st.scrub_snap then
+            mp.set_property_native("glsl-shaders", st.scrub_snap)
+            st.scrub_snap = nil
+        end
+        if st.drag == "pl" then PL.drag = nil end
+        st.drag, st.drag_hit, st.pressed, st.press_hit = nil, nil, nil, nil
+        end_hold()
+    end
+end)
 
 mp.register_event("file-loaded", function()
     activity()
@@ -4161,13 +4229,13 @@ end)
 ------------------------------------------------------------------
 -- Shortcut bindings (rebindable in Tools > Shortcuts)
 ------------------------------------------------------------------
-local function msg(name) return function() mp.commandv("script-message", name) end end
-local function add_vol(d)
+function KB.msg(name) return function() mp.commandv("script-message", name) end end
+function KB.add_vol(d)
     local v = clamp((mp.get_property_number("volume") or 0) + d, 0, VOL_MAX)
     mp.set_property_number("volume", v)
 end
 
-local ACTION_FN = {
+KB.ACTION_FN = {
     play     = function() mp.commandv("cycle", "pause") end,
     next     = function() step_episode(1) end,
     prev     = function() step_episode(-1) end,
@@ -4177,8 +4245,8 @@ local ACTION_FN = {
     back60   = function() mp.commandv("seek", "-60") end,
     faster   = function() mp.commandv("multiply", "speed", "1.1") end,
     slower   = function() mp.commandv("multiply", "speed", tostring(1 / 1.1)) end,
-    volup    = function() add_vol(2) end,
-    voldown  = function() add_vol(-2) end,
+    volup    = function() KB.add_vol(2) end,
+    voldown  = function() KB.add_vol(-2) end,
     mute     = function() mp.commandv("cycle", "mute") end,
     subnext  = function() mp.commandv("cycle", "sub") end,
     audnext  = function() mp.commandv("cycle", "audio") end,
@@ -4194,32 +4262,31 @@ local ACTION_FN = {
     help     = function()
         if st.layer and st.layer.kind == "help" then close_layer() else set_layer({ kind = "help" }) end
     end,
-    neural   = msg("enhance-neural"),
-    deband   = msg("enhance-deband"),
-    denoise  = msg("enhance-denoise"),
-    status   = msg("enhance-status"),
-    anime    = msg("enhance-anime"),
-    live     = msg("enhance-live"),
+    neural   = KB.msg("enhance-neural"),
+    deband   = KB.msg("enhance-deband"),
+    denoise  = KB.msg("enhance-denoise"),
+    status   = KB.msg("enhance-status"),
+    anime    = KB.msg("enhance-anime"),
+    live     = KB.msg("enhance-live"),
 }
-local REPEAT = { fwd5 = true, back5 = true, fwd60 = true, back60 = true, volup = true, voldown = true,
-                 faster = true, slower = true }
+KB.REPEAT = { fwd5 = true, back5 = true, fwd60 = true, back60 = true, volup = true, voldown = true,
+              faster = true, slower = true }
+KB.bound = {}
 
-local bound = {}
-
-local function unbind_shortcuts()
-    for _, name in ipairs(bound) do mp.remove_key_binding(name) end
-    bound = {}
+function KB.unbind()
+    for _, name in ipairs(KB.bound) do mp.remove_key_binding(name) end
+    KB.bound = {}
 end
 
-local function apply_shortcuts()
-    unbind_shortcuts()
+function KB.apply()
+    KB.unbind()
     local used = {}
     for _, a in ipairs(SHORTCUTS) do
         local k = a.id and key_of(a)
-        if k and ACTION_FN[a.id] then
+        if k and KB.ACTION_FN[a.id] then
             local name = "sc-" .. a.id
-            mp.add_forced_key_binding(k, name, ACTION_FN[a.id], { repeatable = REPEAT[a.id] or false })
-            bound[#bound + 1] = name
+            mp.add_forced_key_binding(k, name, KB.ACTION_FN[a.id], { repeatable = KB.REPEAT[a.id] or false })
+            KB.bound[#KB.bound + 1] = name
             used[k] = true
         end
     end
@@ -4229,7 +4296,7 @@ local function apply_shortcuts()
         if a.id and a.key and not used[a.key] then
             local name = "sc-off-" .. a.id
             mp.add_forced_key_binding(a.key, name, function() end)
-            bound[#bound + 1] = name
+            KB.bound[#KB.bound + 1] = name
             used[a.key] = true
         end
     end
@@ -4237,16 +4304,16 @@ end
 
 
 -- ----- capturing a new key -----
-local NAMED = { "SPACE", "ENTER", "TAB", "BS", "DEL", "INS", "HOME", "END", "PGUP", "PGDWN",
-                "LEFT", "RIGHT", "UP", "DOWN", "KP_ADD", "KP_SUBTRACT", "KP_MULTIPLY", "KP_DIVIDE",
-                "KP_DEC", "KP_ENTER" }
-for i = 1, 12 do NAMED[#NAMED + 1] = "F" .. i end
-for i = 0, 9 do NAMED[#NAMED + 1] = "KP" .. i end
+KB.NAMED = { "SPACE", "ENTER", "TAB", "BS", "DEL", "INS", "HOME", "END", "PGUP", "PGDWN",
+             "LEFT", "RIGHT", "UP", "DOWN", "KP_ADD", "KP_SUBTRACT", "KP_MULTIPLY", "KP_DIVIDE",
+             "KP_DEC", "KP_ENTER" }
+for i = 1, 12 do KB.NAMED[#KB.NAMED + 1] = "F" .. i end
+for i = 0, 9 do KB.NAMED[#KB.NAMED + 1] = "KP" .. i end
 -- mouse: middle, back / forward side buttons and extra buttons (left / right stay for the UI)
-for _, m in ipairs({ "MBTN_MID", "MBTN_BACK", "MBTN_FORWARD" }) do NAMED[#NAMED + 1] = m end
-for i = 9, 19 do NAMED[#NAMED + 1] = "MBTN" .. i end
+for _, m in ipairs({ "MBTN_MID", "MBTN_BACK", "MBTN_FORWARD" }) do KB.NAMED[#KB.NAMED + 1] = m end
+for i = 9, 19 do KB.NAMED[#KB.NAMED + 1] = "MBTN" .. i end
 
-local function set_key(id, key)
+function KB.set_key(id, key)
     local default
     for _, a in ipairs(SHORTCUTS) do if a.id == id then default = a.key end end
     if key == default then st.keys[id] = nil
@@ -4254,43 +4321,48 @@ local function set_key(id, key)
     else st.keys[id] = key end
 end
 
-local function find_action(id)
+function KB.find_action(id)
     for _, a in ipairs(SHORTCUTS) do if a.id == id then return a end end
 end
 
-local function finish_capture(key)
+function KB.finish_capture(key)
     local id = st.capture
     if not id then return end
-    local target = find_action(id)
+    if key == "TAB" or key == "`" then
+        KB.stop_capture(true)
+        toast(key_label(key) .. " is reserved", 1.6)
+        return
+    end
+    local target = KB.find_action(id)
     if key_of(target) == key then                   -- same key again: nothing to do
-        stop_capture(true)
+        KB.stop_capture(true)
         return
     end
     for _, a in ipairs(SHORTCUTS) do
         if a.id and a.id ~= id and key_of(a) == key then
-            stop_capture(true)
+            KB.stop_capture(true)
             st.conflict = { id = id, key = key, other = a.id, old = key_of(target) }
             return                                  -- the panel asks: swap or cancel
         end
     end
-    set_key(id, key)
+    KB.set_key(id, key)
     save_state()
-    stop_capture(true)
-    toast(action_label(id) .. ": " .. key_label(key), 1.6)
+    KB.stop_capture(true)
+    toast(KB.action_label(id) .. ": " .. key_label(key), 1.6)
 end
 
-stop_capture = function(rebind_esc)
+function KB.stop_capture(rebind_esc)
     for _, name in ipairs(st.cap_names or {}) do mp.remove_key_binding(name) end
     st.cap_names = nil
     st.capture = nil
-    apply_shortcuts()
+    KB.apply()
     if rebind_esc and st.layer then
         mp.add_forced_key_binding("ESC", "pill-esc", esc_layer)
     end
 end
 
-reset_action = function(id)
-    local a = find_action(id)
+function KB.reset_action(id)
+    local a = KB.find_action(id)
     if not a or key_of(a) == a.key then return end
     for _, o in ipairs(SHORTCUTS) do
         if o.id and o.id ~= id and key_of(o) == a.key then
@@ -4298,68 +4370,68 @@ reset_action = function(id)
             return
         end
     end
-    set_key(id, a.key)
+    KB.set_key(id, a.key)
     save_state()
-    apply_shortcuts()
+    KB.apply()
     toast(a.label .. " reset to " .. key_label(a.key), 1.6)
 end
 
-reset_all = function()
+function KB.reset_all()
     st.keys = {}
     st.conflict = nil
     save_state()
-    apply_shortcuts()
+    KB.apply()
     toast("All shortcuts reset", 1.6)
 end
 
-resolve_conflict = function(swap)
+function KB.resolve_conflict(swap)
     local cf = st.conflict
     st.conflict = nil
     if not cf or not swap then return end
-    set_key(cf.id, cf.key)
-    set_key(cf.other, cf.old)
+    KB.set_key(cf.id, cf.key)
+    KB.set_key(cf.other, cf.old)
     save_state()
-    apply_shortcuts()
-    toast("Swapped: " .. action_label(cf.id) .. " = " .. key_label(cf.key) .. ", "
-          .. action_label(cf.other) .. " = " .. (cf.old and key_label(cf.old) or "none"), 2.5)
+    KB.apply()
+    toast("Swapped: " .. KB.action_label(cf.id) .. " = " .. key_label(cf.key) .. ", "
+          .. KB.action_label(cf.other) .. " = " .. (cf.old and key_label(cf.old) or "none"), 2.5)
 end
 
-start_capture = function(id)
+function KB.start_capture(id)
     st.conflict = nil
     if st.capture then
         st.capture = id                             -- switch to another row
         return
     end
     st.capture = id
-    unbind_shortcuts()                              -- so pressing a used key is caught, not run
+    KB.unbind()                                     -- so pressing a used key is caught, not run
     mp.remove_key_binding("pill-esc")
     st.cap_names = {}
     local n = 0
     local function cap(key)
         n = n + 1
         local name = "cap-" .. n
-        mp.add_forced_key_binding(key, name, function() finish_capture(key) end)
+        mp.add_forced_key_binding(key, name, function() KB.finish_capture(key) end)
         st.cap_names[#st.cap_names + 1] = name
     end
     n = n + 1
-    mp.add_forced_key_binding("ESC", "cap-esc", function() stop_capture(true) end)
+    mp.add_forced_key_binding("ESC", "cap-esc", function() KB.stop_capture(true) end)
     st.cap_names[#st.cap_names + 1] = "cap-esc"
     mp.add_forced_key_binding("ANY_UNICODE", "cap-any", function(e)
         if e.event == "down" or e.event == "press" then
             local k = e.key_name or e.key_text
-            if k and k ~= "" then finish_capture(k) end
+            if k and k ~= "" then KB.finish_capture(k) end
         end
     end, { complex = true })
     st.cap_names[#st.cap_names + 1] = "cap-any"
     for _, prefix in ipairs({ "", "Ctrl+", "Alt+", "Shift+", "Ctrl+Shift+", "Ctrl+Alt+" }) do
-        for _, k in ipairs(NAMED) do cap(prefix .. k) end
+        for _, k in ipairs(KB.NAMED) do cap(prefix .. k) end
     end
     for _, prefix in ipairs({ "Ctrl+", "Alt+", "Ctrl+Shift+" }) do
         for c in ("abcdefghijklmnopqrstuvwxyz0123456789"):gmatch(".") do cap(prefix .. c) end
     end
 end
 
-apply_shortcuts()
+KB.apply()
 mp.add_periodic_timer(1, progress_tick)
 mp.register_event("shutdown", function()
     record_progress()

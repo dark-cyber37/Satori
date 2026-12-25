@@ -1,6 +1,11 @@
 # Satori - installer
 # Run through Install.bat. Installs mpv if it is missing (winget), then the config.
-param([switch]$Elevated)
+param(
+    [switch]$Elevated,
+    [string]$TargetCfg,
+    [string]$DesktopDir,
+    [string]$ProgramsDir
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -54,9 +59,17 @@ if ($mpv) {
         exit 1
     }
     winget install --id shinchiro.mpv --exact --accept-source-agreements --accept-package-agreements
+    $wgExit = $LASTEXITCODE
     $mpv = Find-Mpv
-    if ($mpv) { Say "mpv installed: $mpv" 'Green' }
-    else { Say 'mpv was installed but not located yet; the config is installed anyway.' 'Yellow' }
+    if ($mpv) {
+        Say "mpv installed: $mpv" 'Green'
+    } elseif ($wgExit -ne 0) {
+        Say "winget exited with code $wgExit and mpv could not be installed." 'Red'
+        Say 'Install mpv from https://mpv.io/installation/ and run Install.bat again.' 'Red'
+        exit 1
+    } else {
+        Say 'mpv was installed but not located yet; the config is installed anyway.' 'Yellow'
+    }
 }
 
 # Satori uses newer mpv options (vo=gpu-next and others); old builds may fail on them
@@ -76,12 +89,18 @@ if ($mpv) {
 }
 
 # ---------- 2. where the config goes ----------
-$cfg = Join-Path $env:APPDATA 'mpv'
-if ($mpv) {
-    $pc = Join-Path (Split-Path $mpv) 'portable_config'
-    if (Test-Path $pc) {
-        Say "This mpv uses a portable_config folder, so the config goes there: $pc" 'Yellow'
-        $cfg = $pc
+$desktop = if ($DesktopDir)  { $DesktopDir }  else { [Environment]::GetFolderPath('Desktop') }
+$programs = if ($ProgramsDir) { $ProgramsDir } else { [Environment]::GetFolderPath('Programs') }
+if ($TargetCfg) {
+    $cfg = $TargetCfg
+} else {
+    $cfg = Join-Path $env:APPDATA 'mpv'
+    if ($mpv) {
+        $pc = Join-Path (Split-Path $mpv) 'portable_config'
+        if (Test-Path $pc) {
+            Say "This mpv uses a portable_config folder, so the config goes there: $pc" 'Yellow'
+            $cfg = $pc
+        }
     }
 }
 if (-not (Test-Writable $cfg)) {
@@ -89,8 +108,13 @@ if (-not (Test-Writable $cfg)) {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
     if (-not $admin) {
         Say 'That folder needs administrator rights - asking Windows for permission...' 'Yellow'
-        Start-Process powershell -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass',
-            '-File', "`"$PSCommandPath`"", '-Elevated')
+        Start-Process powershell -Verb RunAs -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', "`"$PSCommandPath`"", '-Elevated',
+            '-TargetCfg', "`"$cfg`"",
+            '-DesktopDir', "`"$desktop`"",
+            '-ProgramsDir', "`"$programs`""
+        )
         exit 0
     }
     Say "Cannot write to $cfg" 'Red'
@@ -100,7 +124,7 @@ Say "[2/4] Config folder: $cfg" 'Green'
 
 # ---------- 3. back up what is there, then install ----------
 $old = @(Get-ChildItem $cfg -Force -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -in @('mpv.conf', 'input.conf', 'scripts', 'script-opts') })
+    Where-Object { $_.Name -in @('mpv.conf', 'input.conf', 'scripts', 'script-opts', 'shaders') })
 if (Test-Path (Join-Path $cfg 'scripts\pill-osc.lua')) {
     # Satori is already here: update it in place. Backing it up would make Uninstall
     # "restore" Satori instead of the config the user had before the first install.
@@ -127,8 +151,8 @@ if (-not (Test-Path $state)) { Copy-Item (Join-Path $src 'pill-osc-state.json') 
 if ($mpv) {
     $ws = New-Object -ComObject WScript.Shell
     foreach ($lnk in @(
-            (Join-Path ([Environment]::GetFolderPath('Desktop')) 'mpv.lnk'),
-            (Join-Path ([Environment]::GetFolderPath('Programs')) 'mpv.lnk'))) {
+            (Join-Path $desktop 'mpv.lnk'),
+            (Join-Path $programs 'mpv.lnk'))) {
         $s = $ws.CreateShortcut($lnk)
         $s.TargetPath = $mpv
         $s.Arguments = '--player-operation-mode=pseudo-gui'

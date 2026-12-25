@@ -1,7 +1,12 @@
 # Satori - uninstaller
 # Removes the files the installer added and brings back the newest backup, if any.
 # mpv itself stays installed (remove it with: winget uninstall shinchiro.mpv).
-param([switch]$Elevated)
+param(
+    [switch]$Elevated,
+    [string]$TargetCfg,
+    [string]$DesktopDir,
+    [string]$ProgramsDir
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -30,11 +35,17 @@ function Merge-Into($from, $to) {
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 . (Join-Path $here 'common.ps1')   # Find-Mpv
 
-$cfg = Join-Path $env:APPDATA 'mpv'
-$mpv = Find-Mpv
-if ($mpv) {
-    $pc = Join-Path (Split-Path $mpv) 'portable_config'
-    if (Test-Path (Join-Path $pc 'scripts\pill-osc.lua')) { $cfg = $pc }
+$desktop  = if ($DesktopDir)  { $DesktopDir }  else { [Environment]::GetFolderPath('Desktop') }
+$programs = if ($ProgramsDir) { $ProgramsDir } else { [Environment]::GetFolderPath('Programs') }
+if ($TargetCfg) {
+    $cfg = $TargetCfg
+} else {
+    $cfg = Join-Path $env:APPDATA 'mpv'
+    $mpv = Find-Mpv
+    if ($mpv) {
+        $pc = Join-Path (Split-Path $mpv) 'portable_config'
+        if (Test-Path (Join-Path $pc 'scripts\pill-osc.lua')) { $cfg = $pc }
+    }
 }
 
 Write-Host ''
@@ -49,7 +60,7 @@ while (Get-Process mpv -ErrorAction SilentlyContinue) {
 }
 
 $files = @(
-    'mpv.conf', 'input.conf', 'pill-osc-state.json',
+    'mpv.conf', 'input.conf', 'pill-osc-state.json', 'pill-osc-state.json.bak', 'pill-osc-state.json.tmp',
     'scripts\pill-osc.lua', 'scripts\enhance-toggles.lua', 'scripts\thumbfast.lua',
     'script-opts\thumbfast.conf',
     'shaders\FSRCNNX_x2_16-0-4-1.glsl', 'shaders\FSRCNNX_x2_8-0-4-1.glsl',
@@ -60,15 +71,28 @@ try {
         $p = Join-Path $cfg $f
         if (Test-Path $p) { Remove-Item $p -Force }
     }
+    foreach ($c in @(
+            (Join-Path $cfg 'satori-thumbs'),
+            (Join-Path $env:TEMP 'satori-thumbs'),
+            (Join-Path $env:LOCALAPPDATA 'mpv\cache\satori-thumbs'))) {
+        if (Test-Path $c) { Remove-Item $c -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    Get-ChildItem $cfg -Filter 'satori-thumb-*.bgra' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     foreach ($d in @('scripts', 'script-opts', 'shaders')) {
         $p = Join-Path $cfg $d
         if ((Test-Path $p) -and -not (Get-ChildItem $p -Force)) { Remove-Item $p -Force }
     }
-} catch {
+} catch [System.UnauthorizedAccessException] {
     if (-not $Elevated) {
         Say 'Administrator rights needed - asking Windows for permission...' 'Yellow'
-        Start-Process powershell -Verb RunAs -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass',
-            '-File', "`"$PSCommandPath`"", '-Elevated')
+        Start-Process powershell -Verb RunAs -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', "`"$PSCommandPath`"", '-Elevated',
+            '-TargetCfg', "`"$cfg`"",
+            '-DesktopDir', "`"$desktop`"",
+            '-ProgramsDir', "`"$programs`""
+        )
         exit 0
     }
     throw
@@ -83,12 +107,22 @@ if ($bk) {
     Say "Restored your previous config from $($bk.Name)" 'Green'
 }
 
+$ws = New-Object -ComObject WScript.Shell
+$removedLnk = 0
 foreach ($lnk in @(
-        (Join-Path ([Environment]::GetFolderPath('Desktop')) 'mpv.lnk'),
-        (Join-Path ([Environment]::GetFolderPath('Programs')) 'mpv.lnk'))) {
-    if (Test-Path $lnk) { Remove-Item $lnk -Force }
+        (Join-Path $desktop 'mpv.lnk'),
+        (Join-Path $programs 'mpv.lnk'))) {
+    if (Test-Path $lnk) {
+        try {
+            $s = $ws.CreateShortcut($lnk)
+            if ($s.Arguments -match 'pseudo-gui') {
+                Remove-Item $lnk -Force
+                $removedLnk++
+            }
+        } catch { }
+    }
 }
-Say 'Removed the mpv shortcuts' 'Green'
+if ($removedLnk -gt 0) { Say 'Removed the mpv shortcuts' 'Green' }
 Write-Host ''
 Say 'Done. mpv itself is still installed (winget uninstall shinchiro.mpv to remove it).' 'Cyan'
 Write-Host ''

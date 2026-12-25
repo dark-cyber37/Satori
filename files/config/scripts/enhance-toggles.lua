@@ -13,9 +13,11 @@ local SHADERS = {
     anime = { "~~/shaders/ArtCNN_C4F32_DS.glsl",     "~~/shaders/KrigBilateral.glsl" },
 }
 
+local DENOISE_LABEL = "satori-denoise"
+
 local DENOISE = {
-    live  = "lavfi=[hqdn3d=1.5:1.0:3:2]",
-    anime = "lavfi=[hqdn3d=2.0:1.5:4:3]",
+    live  = "@" .. DENOISE_LABEL .. ":lavfi=[hqdn3d=1.5:1.0:3:2]",
+    anime = "@" .. DENOISE_LABEL .. ":lavfi=[hqdn3d=2.0:1.5:4:3]",
 }
 
 local saved_shaders = nil   -- shader list remembered while neural upscale is OFF
@@ -57,21 +59,26 @@ local function denoise_on()
     local vf = mp.get_property_native("vf")
     if type(vf) ~= "table" then return false end
     for _, f in ipairs(vf) do
-        if type(f) == "table" and f.name == "lavfi" and f.enabled ~= false then
-            local g = (f.params and f.params.graph) or "hqdn3d"
-            if g:find("hqdn3d", 1, true) then
-                return true
+        if type(f) == "table" and f.enabled ~= false then
+            if f.label == DENOISE_LABEL then return true end
+            if f.name == "lavfi" then
+                local g = (f.params and f.params.graph) or ""
+                if g:find("hqdn3d", 1, true) then
+                    return true
+                end
             end
         end
     end
     return false
 end
 
--- The neural shader only runs when the picture is enlarged by more than ~1.2x
+-- The neural shader only runs when the picture is enlarged by more than 1.3x in both dimensions
 local function upscale_note()
+    local sw = mp.get_property_number("width")
     local sh = mp.get_property_number("height")
+    local ow = mp.get_property_number("osd-width")
     local oh = mp.get_property_number("osd-height")
-    if sh and oh and sh > 0 and (oh / sh) > 1.2 then
+    if sw and sh and ow and oh and sw > 0 and sh > 0 and (ow / sw) > 1.3 and (oh / sh) > 1.3 then
         return "active"
     end
     return "idle, no upscaling needed"
@@ -117,7 +124,16 @@ end)
 
 mp.register_script_message("enhance-denoise", function()
     if denoise_on() then
-        mp.commandv("vf", "clr", "")
+        local vf = mp.get_property_native("vf")
+        if type(vf) == "table" then
+            local kept = {}
+            for _, f in ipairs(vf) do
+                local is_dn = (type(f) == "table") and (f.label == DENOISE_LABEL
+                    or (f.name == "lavfi" and ((f.params and f.params.graph) or ""):find("hqdn3d", 1, true) ~= nil))
+                if not is_dn then kept[#kept + 1] = f end
+            end
+            mp.set_property_native("vf", kept)
+        end
     else
         mp.commandv("vf", "add", DENOISE[current_mode()])
     end
