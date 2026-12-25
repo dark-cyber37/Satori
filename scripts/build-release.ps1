@@ -38,7 +38,7 @@ $required = @(
     'files\config\scripts\pill-osc\main.lua', 'files\config\scripts\pill-osc\ctx.lua',
     'files\config\scripts\pill-osc\draw.lua', 'files\config\scripts\pill-osc\features.lua',
     'files\config\scripts\pill-osc\playlist.lua', 'files\config\scripts\pill-osc\panels.lua',
-    'files\config\scripts\pill-osc\shortcuts.lua',
+    'files\config\scripts\pill-osc\settings.lua', 'files\config\scripts\pill-osc\shortcuts.lua',
     'files\licenses\ArtCNN-MIT.txt', 'files\licenses\MaterialIcons-Apache-2.0.txt',
     'files\licenses\thumbfast-MPL-2.0.txt', 'files\licenses\LGPL-3.0.txt', 'files\licenses\GPL-3.0.txt'
 )

@@ -10,6 +10,7 @@ local C = {
     F = {},   -- features.lua
     PL = { W = 380, ANIM = 0.18, ROW = 40 },   -- playlist.lua
     P = {},   -- panels.lua
+    S = {},   -- settings.lua
     ED = {},  -- inline numeric editor (panels.lua)
     KB = {},  -- shortcuts.lua
 }
@@ -67,6 +68,7 @@ local cfg = {
         { id = "theme",    label = "Theme",               key = "F7" },
         { id = "minibar",  label = "Mini bar",            key = "F8" },
         { id = "playlist", label = "Playlist",            key = "l" },
+        { id = "settings", label = "Settings",            key = "," },
         { id = "help",     label = "Shortcut help",       key = "?" },
         { group = "Picture" },
         { id = "neural",   label = "Neural upscale",      key = "F1" },

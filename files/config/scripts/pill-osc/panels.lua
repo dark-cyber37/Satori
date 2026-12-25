@@ -138,8 +138,11 @@ end
 ------------------------------------------------------------------
 function P.close_layer()
     st.conflict = nil
+    st.confirm_reset = nil
     if st.capture and KB.stop_capture then KB.stop_capture(false) end
-    if st.layer and st.layer.kind == "subs" then F.capture_subs() end
+    if st.layer and (st.layer.kind == "subs" or (st.layer.kind == "settings" and st.layer.tab == "subtitles")) then
+        F.capture_subs()
+    end
     if st.edit then ED.finish(false) end
     if st.layer then
         st.layer = nil
@@ -148,12 +151,15 @@ function P.close_layer()
 end
 
 function P.set_layer(L)
-    if st.layer and st.layer.kind == "subs" and L.kind ~= "subs" then F.capture_subs() end
+    if st.layer and (st.layer.kind == "subs" or (st.layer.kind == "settings" and st.layer.tab == "subtitles")) and L.kind ~= st.layer.kind then
+        F.capture_subs()
+    end
     if st.edit then ED.finish(false) end
     if st.capture and KB.stop_capture then KB.stop_capture(false) end
     st.conflict = nil
+    st.confirm_reset = nil
     st.layer_dir = 0
-    if st.layer and st.layer ~= L then
+    if st.layer and st.layer ~= L and L.kind ~= "settings" then
         L.prev = st.layer
         st.layer_dir = 1
     end
@@ -247,6 +253,7 @@ function P.open_list(kind, anchor)
             add("Tools", function() P.set_layer({ kind = "tools", anchor = "more" }) end)
         end
         add("Continue watching", function() P.open_list("recent", "more") end)
+        add("Settings...", function() C.S.open() end)
         add("Keyboard shortcuts", function() P.set_layer({ kind = "help" }) end)
         add("Always on top", function()
             local on = not mp.get_property_bool("ontop")
@@ -331,82 +338,24 @@ function P.toggle_tools()
 end
 
 local function tools_tiles()
-    local nk = F.neural_kind()
     local mode = F.current_mode()
-    local function onoff(b) return b and "ON" or "OFF" end
-    local sk = st.skip_secs
-    local db, dn = F.deband_on(), F.denoise_on()
     local ab_a, ab_b = F.ab_state()
     return {
-        { label = "Neural upscale", status = onoff(nk ~= nil), on = nk ~= nil,
-          run = function() mp.commandv("script-message", "enhance-neural") end },
-        { label = "Deband", status = onoff(db), on = db,
-          run = function() mp.commandv("script-message", "enhance-deband") end },
-        { label = "Denoise", status = onoff(dn), on = dn,
-          run = function() mp.commandv("script-message", "enhance-denoise") end },
         { label = "Mode", status = (mode == "anime") and "ANIME" or "LIVE", on = true,
           run = function() mp.commandv("script-message", (mode == "anime") and "enhance-live" or "enhance-anime") end },
-        { label = "Picture", status = "adjust",
-          run = function() P.set_layer({ kind = "picture", anchor = "more" }) end },
+        { label = "Original", status = st.cmp_active and "ON" or "OFF", on = st.cmp_active, run = F.cmp_toggle_stay },
+        { label = "Night mode", status = cfg.NIGHT_LABEL[st.night], on = st.night ~= "off", run = F.cycle_night },
         { label = "Sync delays", status = "adjust",
           run = function() P.set_layer({ kind = "delays", anchor = "more" }) end },
-        { label = "Playlist", status = (st.pl and not st.pl.closing) and "OPEN" or "show",
-          on = st.pl ~= nil and not st.pl.closing,
-          run = function() P.close_layer(); PL.toggle() end },
-        { label = "Continue", status = "recent", run = function() P.open_list("recent", "more") end },
-        { label = "Subtitle style", status = "adjust",
-          run = function() P.set_layer({ kind = "subs", anchor = "more" }) end },
-        { label = "Auto-next", status = st.autonext and "ON" or "OFF", on = st.autonext,
-          run = function()
-              st.autonext = not st.autonext
-              C.save_state()
-              C.toast("Auto-next " .. (st.autonext and "on" or "off"), 1.3)
-          end },
-        { label = "Theme", status = T.name, run = F.cycle_theme },
-        { label = "Skip Opening", status = (sk > 0) and "ON" or "OFF", on = sk > 0,
-          run = function()
-              st.skip_secs = (st.skip_secs > 0) and 0 or 85
-              C.save_state()
-              C.toast("Skip Opening button " .. ((st.skip_secs > 0) and "on" or "off"), 1.4)
-          end },
-        { label = "Mini bar", status = (st.mini_mode == "windowed") and "Window" or cfg.MINI_LABEL[st.mini_mode],
-          on = st.mini_mode ~= "off", run = F.cycle_mini },
-        { label = "Notifications", status = st.notify and "ON" or "OFF", on = st.notify,
-          run = function()
-              st.notify = not st.notify
-              C.save_state()
-              C.toast("Notifications " .. (st.notify and "on" or "off"), 1.4)
-          end },
-        { label = "A-B loop", status = (ab_a and ab_b) and "A-B" or (ab_a and "A set" or "OFF"), on = ab_a ~= nil,
-          run = F.ab_cycle },
-        { label = "Night mode", status = cfg.NIGHT_LABEL[st.night], on = st.night ~= "off", run = F.cycle_night },
-        { label = "Stats", status = st.stats_on and "ON" or "OFF", on = st.stats_on, run = F.toggle_stats },
-        { label = "Original", status = st.cmp_active and "ON" or "OFF", on = st.cmp_active, run = F.cmp_toggle_stay },
-        { label = "Quality", status = (st.perf == "balanced") and "Balanced" or "Max",
-          on = st.perf ~= "balanced", run = F.toggle_perf },
-        { label = "Light scrub", status = st.lightscrub and "ON" or "OFF", on = st.lightscrub,
-          run = function()
-              st.lightscrub = not st.lightscrub
-              C.save_state()
-              C.toast("Light scrubbing " .. (st.lightscrub and "on" or "off"), 1.3)
-          end },
         { label = "Sleep timer", status = F.sleep_status(), on = st.sleep ~= nil,
           run = function() P.open_list("sleep", "more") end },
-        { label = "Shortcuts", status = "keys",
-          run = function() P.set_layer({ kind = "keys", anchor = "more", scroll = 0 }) end },
-        { label = "Interface", status = "adjust",
-          run = function() P.set_layer({ kind = "ui", anchor = "more" }) end },
+        { label = "A-B loop", status = (ab_a and ab_b) and "A-B" or (ab_a and "A set" or "OFF"), on = ab_a ~= nil,
+          run = F.ab_cycle },
         { label = "Screenshot", status = "save",
           run = function() mp.commandv("screenshot"); C.toast("Screenshot saved", 1.5) end },
+        { label = "Stats", status = st.stats_on and "ON" or "OFF", on = st.stats_on, run = F.toggle_stats },
     }
 end
-
-local PIC = {
-    { "brightness", "Brightness" },
-    { "contrast",   "Contrast" },
-    { "saturation", "Saturation" },
-    { "gamma",      "Gamma" },
-}
 
 local function nudge(prop, d)
     local v = mp.get_property_number(prop) or 0
@@ -430,8 +379,9 @@ function P.draw_layer(g, E)
     local e = 1 - (1 - p) ^ 3
     local sc = g.sc
     local dir = st.layer_dir or 0
-    local dx = (dir == 0) and 0 or (dir * 26 * sc * (1 - e))
-    local dy = (dir == 0) and (10 * sc * (1 - e)) or 0
+    local is_modal = st.layer and st.layer.kind == "settings"
+    local dx = is_modal and 0 or ((dir == 0) and 0 or (dir * 26 * sc * (1 - e)))
+    local dy = is_modal and 0 or ((dir == 0) and (10 * sc * (1 - e)) or 0)
     local first = #C.ev + 1
     local saved = C.AF
     C.AF = (C.AF or st.fade) * e
@@ -530,108 +480,32 @@ draw_layer_inner = function(g, E)
 
     elseif L.kind == "tools" then
         local tiles = tools_tiles()
-        local by = {}
-        for _, t in ipairs(tiles) do by[t.label] = t end
-        local GROUPS = {
-            { "Picture",  { "Neural upscale", "Mode", "Quality", "Original", "Deband", "Denoise", "Picture", "Light scrub" } },
-            { "Playback", { "Playlist", "Continue", "Auto-next", "Skip Opening", "Sleep timer", "A-B loop", "Screenshot" } },
-            { "Sound and subtitles", { "Subtitle style", "Sync delays", "Night mode" } },
-            { "Interface", { "Theme", "Mini bar", "Notifications", "Stats", "Shortcuts", "Interface" } },
-        }
-        local placed, sections = {}, {}
-        for _, gr in ipairs(GROUPS) do
-            local list = {}
-            for _, lbl in ipairs(gr[2]) do
-                if by[lbl] then list[#list + 1] = by[lbl]; placed[lbl] = true end
-            end
-            if #list > 0 then sections[#sections + 1] = { name = gr[1], tiles = list } end
-        end
-        local rest = {}
-        for _, t in ipairs(tiles) do if not placed[t.label] then rest[#rest + 1] = t end end
-        if #rest > 0 then sections[#sections + 1] = { name = "Other", tiles = rest } end
-
         local cols, tw, th, gap, marg = 4, 150 * sc, 58 * sc, 10 * sc, 16 * sc
-        local head_h, sec_gap = 26 * sc, 14 * sc
+        local title_h = 38 * sc
+        local rows = math.ceil(#tiles / cols)
         local w2 = cols * tw + (cols - 1) * gap + 2 * marg
-        local title_h = 34 * sc
-        local body = 0
-        for i, sec in ipairs(sections) do
-            local rows = math.ceil(#sec.tiles / cols)
-            body = body + head_h + rows * th + (rows - 1) * gap + ((i < #sections) and sec_gap or 0)
-        end
-        local h2 = title_h + body + 2 * marg
+        local h2 = title_h + rows * th + (rows - 1) * gap + 2 * marg
         local x = C.clamp(g.px + g.pw - w2, 12 * sc, math.max(12 * sc, g.w - w2 - 12 * sc))
         local y = math.max(10 * sc, g.py - 12 * sc - h2)
         L.rect = { x = x, y = y, w = w2, h = h2 }
         D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x28, D.outline_style(sc))
-        title(x + marg + 4 * sc + bk, y + marg + 12 * sc, "Tools", 16 * sc)
+        title(x + marg + 4 * sc + bk, y + marg + 12 * sc, "Quick tools", 16 * sc)
+        button({ x = x + w2 - marg - 116 * sc, y = y + marg - 2 * sc, w = 116 * sc, h = 28 * sc },
+               "Settings...", 14 * sc, function() C.S.open() end, false, "tools-settings")
         local cy = y + marg + title_h
-        for _, sec in ipairs(sections) do
-            D.text(x + marg + 2 * sc, cy + head_h / 2 - 2 * sc, sec.name:upper(), 12 * sc, T.accent, 4, 0, true)
-            D.shape(D.path_rect(x + marg + #sec.name * 8.4 * sc + 14 * sc, cy + head_h / 2 - 2 * sc,
-                    math.max(0, w2 - 2 * marg - #sec.name * 8.4 * sc - 14 * sc), 1 * sc), T.line, 160)
-            cy = cy + head_h
-            for i, t in ipairs(sec.tiles) do
-                local c = (i - 1) % cols
-                local r0 = math.floor((i - 1) / cols)
-                local r = { x = x + marg + c * (tw + gap), y = cy + r0 * (th + gap), w = tw, h = th,
-                            kind = "button", run = t.run, close = false, id = "tile:" .. t.label }
-                addhit(r)
-                D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 12 * sc), T.accent, hov(r) and 214 or 238)
-                D.text(r.x + 14 * sc, r.y + 17 * sc, t.label, 14 * sc, T.dim, 4)
-                D.text(r.x + 14 * sc, r.y + 40 * sc, t.status, 19 * sc, t.on and T.accent or T.text, 4, 0, true)
-            end
-            local rows = math.ceil(#sec.tiles / cols)
-            cy = cy + rows * th + (rows - 1) * gap + sec_gap
+        for i, t in ipairs(tiles) do
+            local c = (i - 1) % cols
+            local r0 = math.floor((i - 1) / cols)
+            local r = { x = x + marg + c * (tw + gap), y = cy + r0 * (th + gap), w = tw, h = th,
+                        kind = "button", run = t.run, close = false, id = "tile:" .. t.label }
+            addhit(r)
+            D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 12 * sc), T.accent, hov(r) and 214 or 238)
+            D.text(r.x + 14 * sc, r.y + 17 * sc, t.label, 14 * sc, T.dim, 4)
+            D.text(r.x + 14 * sc, r.y + 40 * sc, t.status, 19 * sc, t.on and T.accent or T.text, 4, 0, true)
         end
 
-    elseif L.kind == "picture" then
-        local w2, pad = 470 * sc, 20 * sc
-        local row_h = 42 * sc
-        local title_h = 36 * sc
-        local h2 = title_h + #PIC * row_h + 50 * sc + 2 * pad
-        local x = C.clamp(g.px + g.pw - w2, 12 * sc, math.max(12 * sc, g.w - w2 - 12 * sc))
-        local y = math.max(10 * sc, g.py - 12 * sc - h2)
-        L.rect = { x = x, y = y, w = w2, h = h2 }
-        D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x28, D.outline_style(sc))
-        title(x + pad + bk, y + pad + 8 * sc, "Picture", 16 * sc)
-        D.text(x + w2 - pad, y + pad + 8 * sc, "click a number to type  |  wheel = +/-1", 13 * sc, T.dim, 6)
-        local tx0, tx1 = x + pad + 110 * sc, x + w2 - pad - 56 * sc
-        for i, p in ipairs(PIC) do
-            local prop, label = p[1], p[2]
-            local ry = y + pad + title_h + (i - 1) * row_h + row_h / 2
-            local val = mp.get_property_number(prop) or 0
-            local f = C.clamp((val + 100) / 200, 0, 1)
-            local hit = { x = tx0 - 8 * sc, y = ry - 16 * sc, w = (tx1 - tx0) + 16 * sc, h = 32 * sc,
-                          kind = "slider", tx0 = tx0, tx1 = tx1, min = -100, max = 100, prop = prop, o = ED.PIC,
-                          set = function(v) mp.set_property_number(prop, v) end }
-            addhit(hit)
-            local hot_s = hov(hit) or (st.drag == "slider" and st.drag_hit and st.drag_hit.tx0 == tx0 and st.drag_hit.y == hit.y)
-            local bh = (hot_s and 6 or 4) * sc
-            D.text(x + pad, ry, label, 17 * sc, T.text, 4)
-            D.shape(D.path_rrect(tx0, ry - bh / 2, tx1 - tx0, bh, bh / 2), T.accent, 200)
-            D.shape(D.path_rect((tx0 + tx1) / 2 - 1 * sc, ry - 6 * sc, 2 * sc, 12 * sc), T.dim, 60)
-            local fx = tx0 + (tx1 - tx0) * f
-            local mid = (tx0 + tx1) / 2
-            D.shape(D.path_rrect(math.min(mid, fx), ry - bh / 2, math.max(bh, math.abs(fx - mid)), bh, bh / 2), T.accent, 0)
-            D.shape(D.path_circle(fx, ry, 7 * sc), T.accent, 0)
-            local fr = { x = x + w2 - pad - 54 * sc, y = ry - 15 * sc, w = 54 * sc, h = 30 * sc,
-                         kind = "button", id = "val:" .. prop, prop = prop, o = ED.PIC, close = false,
-                         run = function() ED.begin(prop, ED.PIC) end }
-            addhit(fr)
-            if st.edit and st.edit.prop == prop then
-                D.shape(D.path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
-                local caret = (math.floor(mp.get_time() * 2) % 2 == 0) and "|" or " "
-                D.text(fr.x + fr.w - 8 * sc, ry, st.edit.buf .. caret, 17 * sc, T.accent, 6, 0, true)
-            else
-                D.shape(D.path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.accent, hov(fr) and 218 or 238)
-                D.text(fr.x + fr.w - 8 * sc, ry, string.format("%d", val), 17 * sc, T.text, 6)
-            end
-        end
-        local rr = { x = x + w2 - pad - 110 * sc, y = y + h2 - pad - 36 * sc, w = 110 * sc, h = 36 * sc }
-        button(rr, "Reset", 16 * sc, function()
-            for _, p in ipairs(PIC) do mp.set_property_number(p[1], 0) end
-        end, false, "pic-reset")
+    elseif L.kind == "settings" then
+        C.S.draw(g, L)
 
     elseif L.kind == "delays" then
         local w2, pad = 470 * sc, 20 * sc
@@ -671,151 +545,6 @@ draw_layer_inner = function(g, E)
                 function() mp.set_property_number(prop, 0) end, false, prop .. "-reset")
         end
 
-    elseif L.kind == "ui" then
-        local w2, pad = 520 * sc, 20 * sc
-        local row_h = 50 * sc
-        local title_h = 36 * sc
-        local h2 = title_h + 3 * row_h + 52 * sc + 2 * pad
-        local x = C.clamp(g.px + g.pw - w2, 12 * sc, math.max(12 * sc, g.w - w2 - 12 * sc))
-        local y = math.max(10 * sc, g.py - 12 * sc - h2)
-        L.rect = { x = x, y = y, w = w2, h = h2 }
-        D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x28, D.outline_style(sc))
-        title(x + pad + bk, y + pad + 8 * sc, "Interface", 16 * sc)
-        D.text(x + w2 - pad, y + pad + 8 * sc, "click a value to type  |  wheel = +/-", 13 * sc, T.dim, 6)
-        local cx0 = x + pad + 170 * sc
-        local function setter(k) return function(v) st.ui[k] = v; F.apply_ui(); C.save_state() end end
-        local rows = {
-            { "Hide after", "ui:hide", { min = 1, max = 10, step = 0.5, dec = 1, maxdigits = 3,
-                get = function() return st.ui.hide end, set = setter("hide") }, function(v) return string.format("%.1f s", v) end },
-            { "Transparency", "ui:trans", { min = 0, max = 90, step = 5, dec = 0, maxdigits = 2,
-                get = function() return st.ui.trans end, set = setter("trans") }, function(v) return string.format("%d %%", v) end },
-            { "Pill width", "ui:width", { min = 55, max = 90, step = 1, dec = 0, maxdigits = 2,
-                get = function() return st.ui.width end, set = setter("width") }, function(v) return string.format("%d %%", v) end },
-        }
-        for i, rw in ipairs(rows) do
-            local label, prop, o, disp = rw[1], rw[2], rw[3], rw[4]
-            local ry = y + pad + title_h + (i - 1) * row_h + row_h / 2
-            D.text(x + pad, ry, label, 17 * sc, T.text, 4)
-            local function stepv(d)
-                o.set(ED.round_to(C.clamp(o.get() + d * o.step, o.min, o.max), o.dec))
-            end
-            button({ x = cx0, y = ry - 16 * sc, w = 36 * sc, h = 32 * sc }, "-", 22 * sc,
-                function() stepv(-1) end, false, prop .. "-minus")
-            local fr = { x = cx0 + 44 * sc, y = ry - 15 * sc, w = 96 * sc, h = 30 * sc,
-                         kind = "button", id = "val:" .. prop, prop = prop, o = o, close = false,
-                         run = function() ED.begin(prop, o) end }
-            addhit(fr)
-            if st.edit and st.edit.prop == prop then
-                D.shape(D.path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
-                local caret = (math.floor(mp.get_time() * 2) % 2 == 0) and "|" or " "
-                D.text(fr.x + fr.w / 2, ry, st.edit.buf .. caret, 17 * sc, T.accent, 5, 0, true)
-            else
-                D.shape(D.path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.accent, hov(fr) and 218 or 238)
-                D.text(fr.x + fr.w / 2, ry, disp(o.get()), 17 * sc, T.text, 5, 0, true)
-            end
-            button({ x = cx0 + 148 * sc, y = ry - 16 * sc, w = 36 * sc, h = 32 * sc }, "+", 22 * sc,
-                function() stepv(1) end, false, prop .. "-plus")
-        end
-        local fy = y + h2 - pad - 34 * sc
-        D.text(x + pad, fy + 17 * sc, "Pill width has a minimum so all buttons fit", 13 * sc, T.dim, 4)
-        button({ x = x + w2 - pad - 100 * sc, y = fy, w = 100 * sc, h = 34 * sc }, "Reset", 16 * sc, function()
-            st.ui = { hide = 3, trans = 23, width = 55 }
-            F.apply_ui()
-            C.save_state()
-        end, false, "ui-reset")
-
-    elseif L.kind == "keys" then
-        local row_h, pad = 32 * sc, 20 * sc
-        local w2 = 520 * sc
-        local title_h = 40 * sc
-        local cf = st.conflict
-        local strip_h = cf and 86 * sc or 0
-        local foot_h = 48 * sc
-        local vis = math.max(5, math.floor((g.py - 40 * sc - title_h - 2 * pad - strip_h - foot_h) / row_h))
-        vis = math.min(vis, #cfg.SHORTCUTS)
-        L.scroll = C.clamp(math.floor(L.scroll or 0), 0, math.max(0, #cfg.SHORTCUTS - vis))
-        local h2 = title_h + vis * row_h + 2 * pad + strip_h + foot_h
-        local x = C.clamp(g.px + g.pw - w2, 12 * sc, math.max(12 * sc, g.w - w2 - 12 * sc))
-        local y = math.max(10 * sc, g.py - 12 * sc - h2)
-        L.rect = { x = x, y = y, w = w2, h = h2 }
-        D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x28, D.outline_style(sc))
-        title(x + pad + bk, y + pad + 8 * sc, "Shortcuts", 16 * sc)
-        D.text(x + w2 - pad, y + pad + 8 * sc,
-               st.capture and "Esc cancels" or "click an action to change its key", 13 * sc, T.dim, 6)
-        local y0 = y + pad + title_h
-        for i = 1, vis do
-            local a = cfg.SHORTCUTS[L.scroll + i]
-            local ry = y0 + (i - 1) * row_h + row_h / 2
-            if a.group then
-                D.text(x + pad, ry + 4 * sc, a.group:upper(), 12 * sc, T.accent, 4, 0, true)
-            else
-                local r = { x = x + 8 * sc, y = ry - row_h / 2 + 2 * sc, w = w2 - 16 * sc, h = row_h - 4 * sc,
-                            kind = "button", id = "key:" .. a.id, close = false,
-                            run = function() if KB.start_capture then KB.start_capture(a.id) end end }
-                addhit(r)
-                local capt = st.capture == a.id
-                if capt then
-                    D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 8 * sc), T.accent, 215)
-                elseif hov(r) then
-                    D.shape(D.path_rrect(r.x, r.y, r.w, r.h, 8 * sc), T.accent, 232)
-                end
-                D.text(x + pad, ry, a.label, 16 * sc, capt and T.accent or T.text, 4, 0, capt)
-                local kl = capt and "Press a key..." or C.key_label(C.key_of(a))
-                local kw = math.max(44 * sc, #kl * 9.5 * sc + 20 * sc)
-                local kx = x + w2 - pad - kw
-                if capt then
-                    D.shape(D.path_rrect(kx, ry - 12 * sc, kw, 24 * sc, 6 * sc), T.bg, 0,
-                            { w = 1.6 * sc, color = T.accent, alpha = 0 })
-                else
-                    D.shape(D.path_rrect(kx, ry - 12 * sc, kw, 24 * sc, 6 * sc), T.accent, 225,
-                            { w = 1 * sc, color = T.line, alpha = 120 })
-                end
-                D.text(kx + kw / 2, ry, kl, 14 * sc, capt and T.accent or T.text, 5, 0, true)
-                if not capt and C.key_of(a) ~= a.key then
-                    D.shape(D.path_circle(x + pad + #a.label * 8.6 * sc + 10 * sc, ry, 3 * sc), T.accent, 0)
-                    local rr = { x = kx - 34 * sc, y = ry - 13 * sc, w = 26 * sc, h = 26 * sc,
-                                 kind = "button", id = "rst:" .. a.id, close = false,
-                                 run = function() KB.reset_action(a.id) end }
-                    addhit(rr)
-                    local hr = hov(rr)
-                    if hr then D.shape(D.path_rrect(rr.x, rr.y, rr.w, rr.h, 6 * sc), T.accent, 215) end
-                    D.text(rr.x + rr.w / 2, ry, "x", 14 * sc, hr and T.accent or T.dim, 5, 0, true)
-                end
-            end
-        end
-        if L.scroll > 0 then
-            local cx2 = x + w2 / 2
-            D.shape(D.path_poly({ { cx2 - 6 * sc, y0 - 4 * sc }, { cx2 + 6 * sc, y0 - 4 * sc }, { cx2, y0 - 11 * sc } }), T.dim, 0)
-        end
-        do
-            local fy = y + h2 - pad - 34 * sc
-            local changed = 0
-            for _, a in ipairs(cfg.SHORTCUTS) do if a.id and C.key_of(a) ~= a.key then changed = changed + 1 end end
-            D.text(x + pad, fy + 17 * sc,
-                   changed > 0 and (changed .. " changed  |  x resets one") or "All keys are default", 13 * sc, T.dim, 4)
-            if changed > 0 then
-                button({ x = x + w2 - pad - 110 * sc, y = fy, w = 110 * sc, h = 34 * sc }, "Reset all", 15 * sc,
-                    function() KB.reset_all() end, false, "keys-reset-all")
-            end
-        end
-        if cf then
-            local sy = y + h2 - pad - foot_h - strip_h + 10 * sc
-            D.shape(D.path_rect(x + pad, sy - 6 * sc, w2 - 2 * pad, 1 * sc), T.line, 120)
-            D.text(x + pad, sy + 14 * sc, C.key_label(cf.key) .. " is already used by " .. KB.action_label(cf.other) .. ".",
-                   15 * sc, T.text, 4, 0, true)
-            local old = cf.old and C.key_label(cf.old) or "no key"
-            D.text(x + pad, sy + 40 * sc, "Swap: " .. KB.action_label(cf.other) .. " gets " .. old, 13 * sc, T.dim, 4)
-            button({ x = x + w2 - pad - 196 * sc, y = sy + 24 * sc, w = 92 * sc, h = 32 * sc }, "Swap", 15 * sc,
-                function() KB.resolve_conflict(true) end, false, "cf-swap")
-            button({ x = x + w2 - pad - 96 * sc, y = sy + 24 * sc, w = 96 * sc, h = 32 * sc }, "Cancel", 15 * sc,
-                function() KB.resolve_conflict(false) end, false, "cf-cancel")
-        end
-        if L.scroll + vis < #cfg.SHORTCUTS then
-            local cx2 = x + w2 / 2
-            local yb = y + h2 - 8 * sc - strip_h - foot_h
-            D.shape(D.path_poly({ { cx2 - 6 * sc, yb - 7 * sc }, { cx2 + 6 * sc, yb - 7 * sc }, { cx2, yb } }), T.dim, 0)
-        end
-
     elseif L.kind == "help" then
         local keys = {}
         for _, a in ipairs(cfg.SHORTCUTS) do
@@ -848,107 +577,9 @@ draw_layer_inner = function(g, E)
             D.text(kx, ky, kv[1], 14 * sc, T.accent, 4, 0, true)
             D.text(kx + 150 * sc, ky, kv[2], 14 * sc, T.text, 4)
         end
-
-    elseif L.kind == "subs" then
-        local w2, pad = 540 * sc, 20 * sc
-        local row_h = 46 * sc
-        local title_h = 36 * sc
-        local h2 = title_h + 6 * row_h + 52 * sc + 2 * pad
-        local x = C.clamp(g.px + g.pw - w2, 12 * sc, math.max(12 * sc, g.w - w2 - 12 * sc))
-        local y = math.max(10 * sc, g.py - 12 * sc - h2)
-        L.rect = { x = x, y = y, w = w2, h = h2 }
-        D.shape(D.path_rrect(x, y, w2, h2, 22 * sc), T.bg, 0x28, D.outline_style(sc))
-        title(x + pad + bk, y + pad + 8 * sc, "Subtitle style", 16 * sc)
-        D.text(x + w2 - pad, y + pad + 8 * sc, "click a value to type  |  wheel = +/-", 13 * sc, T.dim, 6)
-        local cx0 = x + pad + 150 * sc
-        local s = st.subs
-        local function row_y(i) return y + pad + title_h + (i - 1) * row_h + row_h / 2 end
-
-        local function step_prop(prop, o, d)
-            local cur = ED.round_to(mp.get_property_number(prop) or 0, o.dec)
-            mp.set_property_number(prop, ED.round_to(C.clamp(cur + d * o.step, o.min, o.max), o.dec))
-        end
-
-        local function stepper(i, label, prop, o, disp)
-            local ry = row_y(i)
-            D.text(x + pad, ry, label, 17 * sc, T.text, 4)
-            button({ x = cx0, y = ry - 16 * sc, w = 36 * sc, h = 32 * sc }, "-", 22 * sc,
-                function() step_prop(prop, o, -1) end, false, prop .. "-minus")
-            local fr = { x = cx0 + 44 * sc, y = ry - 15 * sc, w = 90 * sc, h = 30 * sc,
-                         kind = "button", id = "val:" .. prop, prop = prop, o = o, close = false,
-                         run = function() ED.begin(prop, o) end }
-            addhit(fr)
-            if st.edit and st.edit.prop == prop then
-                D.shape(D.path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.bg, 0, { w = 1.6 * sc, color = T.accent, alpha = 0 })
-                local caret = (math.floor(mp.get_time() * 2) % 2 == 0) and "|" or " "
-                D.text(fr.x + fr.w / 2, ry, st.edit.buf .. caret, 17 * sc, T.accent, 5, 0, true)
-            else
-                D.shape(D.path_rrect(fr.x, fr.y, fr.w, fr.h, 8 * sc), T.accent, hov(fr) and 218 or 238)
-                D.text(fr.x + fr.w / 2, ry, disp(mp.get_property_number(prop) or 0), 17 * sc, T.text, 5, 0, true)
-            end
-            button({ x = cx0 + 142 * sc, y = ry - 16 * sc, w = 36 * sc, h = 32 * sc }, "+", 22 * sc,
-                function() step_prop(prop, o, 1) end, false, prop .. "-plus")
-        end
-
-        local function chips(i, label, opts)
-            local ry = row_y(i)
-            D.text(x + pad, ry, label, 17 * sc, T.text, 4)
-            local cx = cx0
-            for _, c in ipairs(opts) do
-                local cw = (#c[1] * 9 + 34) * sc
-                local r = { x = cx, y = ry - 15 * sc, w = cw, h = 30 * sc,
-                            kind = "button", run = c[3], close = false, id = "chip:" .. label .. ":" .. c[1] }
-                addhit(r)
-                if c[2] then
-                    D.shape(D.path_rrect(r.x, r.y, r.w, r.h, r.h / 2), T.accent, 205,
-                            { w = 1.4 * sc, color = T.accent, alpha = 0 })
-                else
-                    D.shape(D.path_rrect(r.x, r.y, r.w, r.h, r.h / 2), T.accent, hov(r) and 215 or 238)
-                end
-                D.text(r.x + r.w / 2, r.y + r.h / 2, c[1], 15 * sc, (c[2] or hov(r)) and T.accent or T.text, 5, 0, c[2])
-                cx = cx + cw + 8 * sc
-            end
-        end
-
-        local function setsub(k, v)
-            s[k] = v
-            local ok = F.apply_subs_style()
-            if k == "box" and v and not ok then C.toast("Background box needs a newer mpv", 2) end
-            C.save_state()
-        end
-
-        stepper(1, "Size", "sub-scale", ED.SCALE, function(v) return string.format("%.2fx", v) end)
-        stepper(2, "Position", "sub-pos", ED.SUBPOS, function(v) return string.format("%d", math.floor(v + 0.5)) end)
-        D.text(cx0 + 190 * sc, row_y(2), "100 = bottom", 13 * sc, T.dim, 4)
-        chips(3, "Color", {
-            { "White",  s.color == "White",  function() setsub("color", "White") end },
-            { "Yellow", s.color == "Yellow", function() setsub("color", "Yellow") end },
-            { "Gray",   s.color == "Gray",   function() setsub("color", "Gray") end },
-        })
-        chips(4, "Outline", {
-            { "Thin",   s.outline == "Thin",   function() setsub("outline", "Thin") end },
-            { "Normal", s.outline == "Normal", function() setsub("outline", "Normal") end },
-            { "Thick",  s.outline == "Thick",  function() setsub("outline", "Thick") end },
-        })
-        chips(5, "Background", {
-            { "Off", not s.box, function() setsub("box", false) end },
-            { "Box", s.box == true, function() setsub("box", true) end },
-        })
-        chips(6, "Styled subs", {
-            { "Keep look", not s.override, function() setsub("override", false) end },
-            { "Override",  s.override == true, function() setsub("override", true) end },
-        })
-
-        local fy = y + h2 - pad - 34 * sc
-        D.text(x + pad, fy + 17 * sc, "Override also restyles ASS (anime) subs", 13 * sc, T.dim, 4)
-        button({ x = x + w2 - pad - 100 * sc, y = fy, w = 100 * sc, h = 34 * sc }, "Reset", 16 * sc, function()
-            st.subs = { scale = 1, pos = 100, color = "White", outline = "Normal", box = false, override = false }
-            F.apply_subs()
-            C.save_state()
-        end, false, "subs-reset")
     end
 
-    if L.prev and L.rect then
+    if L.prev and L.rect and L.kind ~= "settings" then
         local r0 = L.rect
         local lx = (L.kind == "list") and 22 * sc or ((L.kind == "help") and 24 * sc or 20 * sc)
         local cy = r0.y + ((L.kind == "list") and 22 * sc or ((L.kind == "help") and 30 * sc or 28 * sc))

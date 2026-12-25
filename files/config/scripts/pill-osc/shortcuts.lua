@@ -40,6 +40,7 @@ KB.ACTION_FN = {
     theme    = function() F.cycle_theme() end,
     minibar  = function() F.cycle_mini() end,
     playlist = function() PL.toggle() end,
+    settings = function() C.S.open() end,
     help     = function()
         if st.layer and st.layer.kind == "help" then P.close_layer() else P.set_layer({ kind = "help" }) end
     end,

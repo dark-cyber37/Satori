@@ -1,12 +1,13 @@
 -- main.lua - Satori floating "pill" playback controls for mpv
 -- Loaded automatically by mpv from scripts/pill-osc/main.lua
--- Modules: ctx.lua, draw.lua, features.lua, playlist.lua, panels.lua, shortcuts.lua
+-- Modules: ctx.lua, draw.lua, features.lua, playlist.lua, panels.lua, settings.lua, shortcuts.lua
 
 local C = require("ctx")
 require("draw")
 require("features")
 require("playlist")
 require("panels")
+require("settings")
 require("shortcuts")
 
 local mp, utils, st, T, cfg = C.mp, C.utils, C.st, C.T, C.cfg
@@ -1122,11 +1123,22 @@ local function on_wheel(dir)
         return
     end
     local L = st.layer
-    if L and L.kind == "keys" and D.over_layer() then
-        L.scroll = (L.scroll or 0) - dir * 2
+    if L and L.kind == "settings" and D.over_layer() then
+        local h = layer_hit(st.mouse_x, st.mouse_y)
+        if h and h.prop and h.o then
+            local o = h.o
+            local cur = ED.round_to((o.get and o.get()) or mp.get_property_number(h.prop) or 0, o.dec)
+            local v = ED.round_to(C.clamp(cur + dir * o.step, o.min, o.max), o.dec)
+            if o.set then o.set(v) else mp.set_property_number(h.prop, v) end
+            if st.edit and st.edit.prop == h.prop then st.edit.buf, st.edit.fresh = ED.fmt(v, o.dec), false end
+            return
+        end
+        if L.tab == "shortcuts" then
+            L.scroll = (L.scroll or 0) - dir * 2
+        end
         return
     end
-    if L and (L.kind == "picture" or L.kind == "delays" or L.kind == "subs" or L.kind == "ui") then
+    if L and L.kind == "delays" then
         local h = layer_hit(st.mouse_x, st.mouse_y)
         if h and h.prop and h.o then
             local o = h.o
