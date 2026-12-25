@@ -559,6 +559,11 @@ function S.draw(g, L)
                 UP.open_notes, "st:upd-notes")
             btn({ x = px + pw - 116 * sc, y = cy, w = 116 * sc, h = 32 * sc }, "Update now", 13 * sc,
                 UP.install_now, "st:upd-install", true)
+        elseif UP.state == "updated" then
+            btn({ x = px + pw - 224 * sc, y = cy, w = 96 * sc, h = 32 * sc }, "Later", 13 * sc,
+                UP.dismiss_restart, "st:upd-later")
+            btn({ x = px + pw - 120 * sc, y = cy, w = 120 * sc, h = 32 * sc }, "Restart now", 13 * sc,
+                UP.restart_mpv, "st:upd-restart", true)
         elseif UP.state ~= "checking" and UP.state ~= "updating" then
             btn({ x = px + pw - 116 * sc, y = cy, w = 116 * sc, h = 32 * sc }, "Check now", 13 * sc,
                 function() UP.check(true) end, "st:upd-check")

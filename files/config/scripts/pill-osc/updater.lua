@@ -12,6 +12,7 @@ local API_URL = "https://api.github.com/repos/" .. REPO .. "/releases/latest"
 UP.state = "idle"      -- idle | checking | up_to_date | available | updating | updated | error
 UP.latest = nil        -- { tag, url, zip_url }
 UP.err = nil
+UP.restart_prompt = false
 
 local function parse_ver(s)
     if type(s) ~= "string" then return 0, 0, 0 end
@@ -125,13 +126,44 @@ function UP.install_now()
         local out = (ok and type(res) == "table") and (res.stdout or "") or ""
         if ok and type(res) == "table" and res.status == 0 and out:find("SATORI_UPDATE_OK", 1, true) then
             UP.state = "updated"
-            C.toast("Updated to " .. lat.tag .. "! Restart mpv to apply.", 4.0)
+            UP.restart_prompt = true
+            C.toast("Updated to " .. lat.tag .. " - ready to restart", 3.5)
         else
             UP.state = "error"
             UP.err = "Update failed - try manual download"
             C.toast("Update failed (open Release notes to download manually)", 3.0)
         end
     end)
+end
+
+function UP.dismiss_restart()
+    UP.restart_prompt = false
+end
+
+function UP.restart_mpv()
+    UP.restart_prompt = false
+    C.F.record_progress()
+    C.F.save_window()
+    local exe = C.PL.mpv_exe():gsub("'", "''")
+    local idle = mp.get_property_bool("idle-active")
+    local path = (not idle) and mp.get_property("path") or nil
+    local pos = (not idle) and mp.get_property_number("time-pos") or nil
+    local args_ps = "'--player-operation-mode=pseudo-gui'"
+    if path and path ~= "" then
+        local ap = C.abs_path(path) or path
+        if pos and pos > 2 then
+            args_ps = args_ps .. string.format(", '--start=%.1f'", pos)
+        end
+        args_ps = args_ps .. ", '" .. ap:gsub("'", "''") .. "'"
+    end
+    local ps = string.format(
+        "Start-Sleep -Milliseconds 400; Start-Process -FilePath '%s' -ArgumentList @(%s)",
+        exe, args_ps)
+    mp.command_native_async({
+        name = "subprocess", playback_only = false, detach = true,
+        args = { "powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps },
+    }, function() end)
+    mp.commandv("quit")
 end
 
 function UP.startup_check()

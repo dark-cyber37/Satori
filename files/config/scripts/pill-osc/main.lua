@@ -115,7 +115,24 @@ local function render()
         end
         PL.want = nil
         PL.thumb_sync()
-        if C.UP.state == "available" and C.UP.latest then
+        if C.UP.restart_prompt and not (st.layer and st.layer.kind == "settings") then
+            local cw, ch = 480 * sc, 56 * sc
+            local cx0, cy0 = (g.w - cw) / 2, g.h - ch - 24 * sc
+            local r = { x = cx0, y = cy0, w = cw, h = ch }
+            card(r)
+            D.shape(D.path_rrect(cx0, cy0, cw, ch, ch / 2), T.bg, 0x18, D.outline_style(sc))
+            local tag = (C.UP.latest and C.UP.latest.tag) or "latest"
+            D.text(cx0 + 22 * sc, cy0 + ch / 2, "Updated to " .. tag, 16 * sc, T.text, 4, 0, true)
+            local b1 = { x = cx0 + cw - 238 * sc, y = cy0 + 11 * sc, w = 92 * sc, h = 34 * sc }
+            local b2 = { x = cx0 + cw - 138 * sc, y = cy0 + 11 * sc, w = 122 * sc, h = 34 * sc }
+            local h1, h2b = st.hover == "f:upd_later", st.hover == "f:upd_restart"
+            D.shape(D.path_rrect(b1.x, b1.y, b1.w, b1.h, b1.h / 2), T.accent, h1 and 200 or 228)
+            D.text(b1.x + b1.w / 2, b1.y + b1.h / 2, "Later", 14 * sc, h1 and T.accent or T.text, 5, 0, true)
+            D.shape(D.path_rrect(b2.x, b2.y, b2.w, b2.h, b2.h / 2), T.accent, h2b and 0 or 45)
+            D.text(b2.x + b2.w / 2, b2.y + b2.h / 2, "Restart now", 14 * sc, T.bg, 5, 0, true)
+            fbutton("f:upd_later", b1, C.UP.dismiss_restart)
+            fbutton("f:upd_restart", b2, C.UP.restart_mpv)
+        elseif C.UP.state == "available" and C.UP.latest then
             local utxt = "Update available: " .. C.UP.latest.tag .. "  -  click to install"
             local uw, uh = #utxt * 8.4 * sc + 34 * sc, 34 * sc
             local ur = { x = (g.w - uw) / 2, y = g.h - uh - 20 * sc, w = uw, h = uh }
@@ -597,6 +614,29 @@ local function render()
             st.fhits_new[#st.fhits_new + 1] = { id = "f:res_cont", r = b2, run = function() st.resume_card = nil end }
             C.AF = nil
         end
+    end
+
+    -- Restart-after-update card (if Settings was closed while downloading)
+    if C.UP.restart_prompt and not (st.layer and st.layer.kind == "settings") and not st.resume_card then
+        C.AF = 1
+        local cw, ch = 480 * sc, 56 * sc
+        local cx0 = (g.w - cw) / 2
+        local cy0 = g.base_py - 18 * sc - ch
+        local r = { x = cx0, y = cy0, w = cw, h = ch }
+        st.fcards_new[#st.fcards_new + 1] = r
+        D.shape(D.path_rrect(cx0, cy0, cw, ch, ch / 2), T.bg, 0x18, D.outline_style(sc))
+        local tag = (C.UP.latest and C.UP.latest.tag) or "latest"
+        D.text(cx0 + 22 * sc, cy0 + ch / 2, "Updated to " .. tag, 16 * sc, T.text, 4, 0, true)
+        local b1 = { x = cx0 + cw - 238 * sc, y = cy0 + 11 * sc, w = 92 * sc, h = 34 * sc }
+        local b2 = { x = cx0 + cw - 138 * sc, y = cy0 + 11 * sc, w = 122 * sc, h = 34 * sc }
+        local h1, h2b = st.hover == "f:upd_later", st.hover == "f:upd_restart"
+        D.shape(D.path_rrect(b1.x, b1.y, b1.w, b1.h, b1.h / 2), T.accent, h1 and 200 or 228)
+        D.text(b1.x + b1.w / 2, b1.y + b1.h / 2, "Later", 14 * sc, h1 and T.accent or T.text, 5, 0, true)
+        D.shape(D.path_rrect(b2.x, b2.y, b2.w, b2.h, b2.h / 2), T.accent, h2b and 0 or 45)
+        D.text(b2.x + b2.w / 2, b2.y + b2.h / 2, "Restart now", 14 * sc, T.bg, 5, 0, true)
+        st.fhits_new[#st.fhits_new + 1] = { id = "f:upd_later", r = b1, run = C.UP.dismiss_restart }
+        st.fhits_new[#st.fhits_new + 1] = { id = "f:upd_restart", r = b2, run = C.UP.restart_mpv }
+        C.AF = nil
     end
 
     -- Up next card
