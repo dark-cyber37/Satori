@@ -44,7 +44,7 @@ if ($TargetCfg) {
     $mpv = Find-Mpv
     if ($mpv) {
         $pc = Join-Path (Split-Path $mpv) 'portable_config'
-        if (Test-Path (Join-Path $pc 'scripts\pill-osc.lua')) { $cfg = $pc }
+        if ((Test-Path (Join-Path $pc 'scripts\pill-osc\main.lua')) -or (Test-Path (Join-Path $pc 'scripts\pill-osc.lua'))) { $cfg = $pc }
     }
 }
 
@@ -71,6 +71,8 @@ try {
         $p = Join-Path $cfg $f
         if (Test-Path $p) { Remove-Item $p -Force }
     }
+    $oscDir = Join-Path $cfg 'scripts\pill-osc'
+    if (Test-Path $oscDir) { Remove-Item $oscDir -Recurse -Force }
     foreach ($c in @(
             (Join-Path $cfg 'satori-thumbs'),
             (Join-Path $env:TEMP 'satori-thumbs'),

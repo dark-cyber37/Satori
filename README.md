@@ -102,7 +102,7 @@ files/uninstall.ps1           uninstaller
 files/common.ps1              finds mpv.exe (used by both)
 files/config/                 everything that lands in the mpv config folder
   mpv.conf, input.conf
-  scripts/pill-osc.lua        the interface
+  scripts/pill-osc/           the interface (modular Lua script)
   scripts/enhance-toggles.lua picture toggles (F1-F6)
   scripts/thumbfast.lua       seek-bar thumbnails
   shaders/                    upscaling shaders

@@ -125,7 +125,8 @@ Say "[2/4] Config folder: $cfg" 'Green'
 # ---------- 3. back up what is there, then install ----------
 $old = @(Get-ChildItem $cfg -Force -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -in @('mpv.conf', 'input.conf', 'scripts', 'script-opts', 'shaders') })
-if (Test-Path (Join-Path $cfg 'scripts\pill-osc.lua')) {
+$hasSatori = (Test-Path (Join-Path $cfg 'scripts\pill-osc\main.lua')) -or (Test-Path (Join-Path $cfg 'scripts\pill-osc.lua'))
+if ($hasSatori) {
     # Satori is already here: update it in place. Backing it up would make Uninstall
     # "restore" Satori instead of the config the user had before the first install.
     Say '[3/4] Satori is already installed - updating it (your earlier backup, if any, is kept)' 'Green'
@@ -139,6 +140,8 @@ if (Test-Path (Join-Path $cfg 'scripts\pill-osc.lua')) {
 }
 
 Copy-Item (Join-Path $src 'mpv.conf'), (Join-Path $src 'input.conf') $cfg -Force
+$legacyOsc = Join-Path $cfg 'scripts\pill-osc.lua'
+if (Test-Path $legacyOsc) { Remove-Item $legacyOsc -Force }   # replaced by scripts\pill-osc\
 foreach ($d in @('scripts', 'script-opts', 'shaders')) {
     $dst = Join-Path $cfg $d
     New-Item -ItemType Directory -Force $dst | Out-Null

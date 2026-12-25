@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  validate-lua:
+    name: LuaJIT syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install LuaJIT
+        run: sudo apt-get update && sudo apt-get install -y luajit
+      - name: Compile all Lua scripts with LuaJIT
+        run: |
+          set -euo pipefail
+          find files/config/scripts -name '*.lua' -print0 | while IFS= read -r -d '' f; do
+            luajit -b "$f" /tmp/out.luac
+          done
+          rm -f /tmp/out.luac
+
+  publish:
+    name: Package & publish GitHub Release
+    needs: validate-lua
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate and build release zip
+        shell: powershell
+        run: .\scripts\build-release.ps1 -Version $env:GITHUB_REF_NAME
+
+      - name: Create GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $zip = "release\Satori-$tag.zip"
+          $notes = "release\Satori-$tag-release-notes.md"
+          if (Test-Path $notes) {
+            gh release create $tag $zip --title "Satori $tag" --notes-file $notes --latest
+          } else {
+            gh release create $tag $zip --title "Satori $tag" --generate-notes --latest
+          }
