@@ -13,7 +13,7 @@ jobs:
     name: LuaJIT syntax check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install LuaJIT
         run: sudo apt-get update && sudo apt-get install -y luajit
       - name: Compile all Lua scripts with LuaJIT
@@ -29,7 +29,7 @@ jobs:
     needs: validate-lua
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Validate and build release zip
         shell: powershell
@@ -43,6 +43,15 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $zip = "release\Satori-$tag.zip"
           $notes = "release\Satori-$tag-release-notes.md"
+          if (-not (Test-Path $notes) -and (Test-Path 'CHANGELOG.md')) {
+            $cl = Get-Content 'CHANGELOG.md' -Raw
+            $escaped = [regex]::Escape($tag)
+            $m = [regex]::Match($cl, "(?ms)^##\s+$escaped\b[^\r\n]*\r?\n(.*?)(?=^##\s+|\z)")
+            if ($m.Success -and $m.Groups[1].Value.Trim().Length -gt 0) {
+              $body = $m.Groups[1].Value.Trim() + "`n`n### Install or update`n1. Download **Satori-$tag.zip** below and unzip it.`n2. Close mpv and double-click **Install.bat** (or use **Settings > About > Update now** inside Satori)."
+              Set-Content -Path $notes -Value $body -Encoding UTF8
+            }
+          }
           if (Test-Path $notes) {
             gh release create $tag $zip --title "Satori $tag" --notes-file $notes --latest
           } else {

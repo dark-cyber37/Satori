@@ -11,7 +11,7 @@ jobs:
     name: LuaJIT syntax & local-limit check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install LuaJIT
         run: sudo apt-get update && sudo apt-get install -y luajit
       - name: Compile all Lua scripts with LuaJIT
@@ -27,7 +27,7 @@ jobs:
     name: PowerShell & assets check
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Run build-release.ps1 validation
         shell: powershell
         run: .\scripts\build-release.ps1 -CheckOnly

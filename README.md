@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="#install"><img src="https://img.shields.io/badge/install-one%20click-F4B860?style=flat-square&labelColor=1B1D3A" alt="Install: one click"></a>
+  <a href="https://github.com/dark-cyber37/Satori/releases/latest"><img src="https://img.shields.io/github/v/release/dark-cyber37/Satori?style=flat-square&color=F4B860&labelColor=1B1D3A" alt="Latest release"></a>
+  <a href="https://github.com/dark-cyber37/Satori/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dark-cyber37/Satori/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1B1D3A" alt="CI status"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-AEB6E0?style=flat-square&labelColor=1B1D3A" alt="Windows 10 and 11">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-AEB6E0?style=flat-square&labelColor=1B1D3A" alt="MIT license"></a>
 </p>
@@ -37,10 +38,14 @@ Satori follows an evening of watching, from opening the player to the last episo
 - Neural shaders sharpen low-resolution video: FSRCNNX for live action,
   ArtCNN for anime, KrigBilateral for colour detail.
 - Hold `Tab` to see the original picture, and let go to compare.
-- Hover the seek bar for a thumbnail, the chapter name and the time.
-- Style subtitles, fix their timing, or show a second language at the top.
-- Night mode evens out loud scenes and quiet dialogue.
-- Change any shortcut in Tools, including your mouse's side buttons.
+- Hover the seek bar for a thumbnail, the chapter name and the time, or right-click
+  for the full **Chapters** list.
+- Style subtitles (size, position, font, color, outline, background), fix their timing,
+  or show a second language at the top.
+- Night mode evens out loud scenes and quiet dialogue; switch **Audio output devices**
+  (speakers, headphones, HDMI) without leaving mpv.
+- Press `,` for the draggable **Settings window** — customize themes, video quality,
+  subtitles, shortcuts (including mouse side buttons), and automatic update checks.
 
 <p align="center">
   <img src="docs/satori-compare.png" width="100%" alt="Close-up of a small dragon from the film Sintel: on the left the original picture is soft, on the right Satori shows crisp scales and a sharp eye">
@@ -62,12 +67,14 @@ Satori follows an evening of watching, from opening the player to the last episo
 
 ## Install
 
-1. Download this repository (Code > Download ZIP) and unzip it.
+1. Download the latest **`Satori-v*.zip`** from [**Releases**](https://github.com/dark-cyber37/Satori/releases/latest) and unzip it.
 2. Double-click **`Install.bat`**.
 
 If mpv is missing, the installer gets it through winget. An existing mpv config is
 moved to `mpv-backup-<date>` first, so nothing is lost. Start mpv from the new
 *mpv* shortcut on the Desktop or in the Start menu.
+
+Updates can be checked and installed directly from **Settings > About** (`,`).
 
 Windows SmartScreen may warn about the `.bat` file: choose *More info > Run anyway*.
 

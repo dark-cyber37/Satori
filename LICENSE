@@ -19,8 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This license covers the files written for Satori: files/config/scripts/pill-osc/,
-files/config/scripts/enhance-toggles.lua, the .conf files, the installer scripts
-and the documentation. Third-party files keep their own licenses; see the
-Credits section of README.md and files/licenses.
